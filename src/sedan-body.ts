@@ -42,8 +42,10 @@ function section(z: number, side: number): Point[] {
   return profile.map(([x, y]) => [side * x, y, z]);
 }
 
-export function doors(side: number) {
-  return loft([-0.95, 0, 0.95].map(z => section(z, side)), side < 0);
+export function doors(side: number, openCabin = false) {
+  // Traffic has opaque glass. In the player's car the shoulder must end at
+  // the window sill, leaving an open footwell and space for the dashboard.
+  return loft([-0.95, 0, 0.95].map(z => section(z, side).slice(openCabin ? 3 : 0)), side < 0);
 }
 
 export function fenders(end: number) {

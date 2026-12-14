@@ -15,8 +15,14 @@
         <div class="session"><span class="live-dot"></span> FREE DRIVE <span class="separator">/</span> <span class="phase">PHASE 12</span></div>
       </header>
       <section class="location" aria-label="Current environment"><span class="eyebrow">THE NEIGHBORHOOD</span><h2>Take the long way.</h2><p>A quiet block. An open road. Your own pace.</p></section>
-      <aside class="map-panel" aria-label="Neighborhood map"><div class="map-title"><span>YOUR NEIGHBORHOOD</span><span>N ↑</span></div><canvas id="map" width="480" height="420" aria-label="Map showing the car, expanded streets, practice lot, and test area"></canvas><div class="map-footer"><span class="map-dot"></span> You are here <span>01 / SANDBOX</span></div></aside>
-      <aside class="road-panel" aria-label="Road rules and examples">
+      <nav class="cockpit-tools" aria-label="Cockpit panels">
+        <button type="button" aria-controls="road-panel" aria-expanded="false">Road</button>
+        <button type="button" aria-controls="map-panel" aria-expanded="false">Map</button>
+        <button type="button" aria-controls="damage-panel" aria-expanded="false">Condition</button>
+        <button type="button" aria-controls="driver-panel" aria-expanded="false">Controls</button>
+      </nav>
+      <aside id="map-panel" class="map-panel" aria-label="Neighborhood map"><div class="map-title"><span>YOUR NEIGHBORHOOD</span><span>N ↑</span></div><canvas id="map" width="480" height="420" aria-label="Map showing the car, expanded streets, practice lot, and test area"></canvas><div class="map-footer"><span class="map-dot"></span> You are here <span>01 / SANDBOX</span></div></aside>
+      <aside id="road-panel" class="road-panel" aria-label="Road rules and examples">
         <p id="road-jurisdiction">United States · keep right</p>
         <strong id="road-context">25 MPH LIMIT · Town neighborhood</strong>
         <p id="road-control">Keep right · yield to pedestrians</p>
@@ -63,12 +69,12 @@
         <span id="view-state">Looking forward</span>
         <button type="button" id="view-settings">View &amp; lighting</button>
       </aside>
-      <aside class="damage-panel" aria-label="Vehicle damage and repair">
+      <aside id="damage-panel" class="damage-panel" aria-label="Vehicle damage and repair">
         <div class="damage-heading">SEDAN CONDITION <span id="damage-condition" role="status">Undamaged</span></div>
         <div class="damage-body"><div class="damage-diagram" aria-label="Damage by body panel"><span data-panel="front">Front</span><span data-panel="left">Left</span><span data-panel="roof">Roof</span><span data-panel="right">Right</span><span data-panel="rear">Rear</span></div><p id="damage-effects">Original handling</p></div>
         <div class="damage-actions"><button id="repair" type="button" title="Repair damage in place without moving the car">Repair car</button><label><input id="damage-handling" type="checkbox" checked /> Handling effects</label></div>
       </aside>
-      <aside class="driver-panel" aria-label="Driver controls">
+      <aside id="driver-panel" class="driver-panel" aria-label="Driver controls">
         <div class="gear-selector" role="group" aria-label="Automatic gear selector">
           <button type="button" data-action="park" aria-pressed="true" title="Park">P</button>
           <button type="button" data-action="gearReverse" aria-pressed="false" title="Reverse">R</button>

@@ -3,6 +3,7 @@ import { createImpactVisuals, createSky, surfaceDetail } from './environment-vis
 import { createSceneryVisuals } from './scenery-visuals.ts';
 import { createPavementVisuals } from './pavement-visuals.ts';
 import { createRoadVisuals } from './road-visuals.ts';
+import { createInterior } from './interior-visuals.ts';
 import { createDamageVisuals } from './damage-visuals.ts';
 import { createSedanResources } from './sedan-visuals.ts';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
@@ -36,12 +37,6 @@ function box(parent: THREE.Object3D, width: number, height: number, depth: numbe
   mesh.receiveShadow = true;
   parent.add(mesh);
   return mesh;
-}
-
-function beam(parent: THREE.Object3D, start: THREE.Vector3, end: THREE.Vector3, width: number, color: number): void {
-  const mesh = box(parent, width, start.distanceTo(end), width, 0, 0, 0, color);
-  mesh.position.copy(start).add(end).multiplyScalar(0.5);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
 }
 
 export function createScene(canvas: HTMLCanvasElement) {
@@ -98,7 +93,7 @@ export function createScene(canvas: HTMLCanvasElement) {
   chassis.add(car);
   // Shared exterior/wheels surround the validated open cockpit and damage panels.
   const paint = 0xc8cec8;
-  const damageVisuals = createDamageVisuals(paint, 1.67);
+  const damageVisuals = createDamageVisuals(paint, true);
   car.add(damageVisuals.group);
   car.add(sedan.exterior().group);
   const headlightMaterials: THREE.MeshStandardMaterial[] = [];
@@ -117,22 +112,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       signalMaterials.push({ side: x < 0 ? 'left' : 'right', paint: signalPaint });
     }
   }
-  const headliner = box(car, 1.7, 0.01, 1.92, 0, 1.565, 0.35, paint);
-  headliner.material = new THREE.MeshStandardMaterial({ color: 0xc7cec0, roughness: 1 });
-  box(car, 0.09, 0.32, 1.7, -0.86, 0.89, 0.28, 0x313b3c);
-  box(car, 0.09, 0.32, 1.7, 0.86, 0.89, 0.28, 0x313b3c);
-  for (const x of [-0.82, 0.82]) {
-    beam(car, new THREE.Vector3(x, 0.85, -1), new THREE.Vector3(x, 1.6, -0.6), 0.075, 0x424e4d);
-    beam(car, new THREE.Vector3(x, 0.85, 1.35), new THREE.Vector3(x, 1.6, 1.2), 0.08, paint);
-  }
-  box(car, 1.7, 0.2, 0.55, 0, 0.81, -0.65, 0x273332);
-  box(car, 1.65, 0.07, 0.58, 0, 0.94, -0.68, 0x36423f);
-  // Inset dash vents and a center console stay below the validated windshield sightline.
-  for (const x of [-0.7, -0.12, 0.35, 0.65]) {
-    box(car, 0.18, 0.075, 0.012, x, 0.85, -0.367, 0x111d1e);
-    for (const y of [0.83, 0.855, 0.88]) box(car, 0.16, 0.008, 0.014, x, y, -0.359, 0x58635f);
-  }
-  box(car, 0.27, 0.22, 0.5, 0.12, 0.58, -0.13, 0x273332);
+  const updateInterior = createInterior(car);
   const wheelMeshes: THREE.Group[] = [];
   for (const z of [-CAR.wheelbase / 2, CAR.wheelbase / 2]) {
     for (const x of [-SUSPENSION.trackWidth / 2, SUSPENSION.trackWidth / 2]) {
@@ -142,18 +122,6 @@ export function createScene(canvas: HTMLCanvasElement) {
       wheelMeshes.push(wheel);
     }
   }
-  const steeringPivot = new THREE.Group();
-  steeringPivot.position.set(-0.38, 0.91, -0.22);
-  steeringPivot.rotation.x = -0.24;
-  car.add(steeringPivot);
-  const steeringWheel = new THREE.Group();
-  steeringPivot.add(steeringWheel);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.022, 10, 40), material(0x172221));
-  steeringWheel.add(ring);
-  box(steeringWheel, 0.37, 0.028, 0.025, 0, 0, 0, 0x3e4945);
-  box(steeringWheel, 0.03, 0.19, 0.026, 0, -0.095, 0, 0x3e4945);
-  box(steeringWheel, 0.105, 0.072, 0.05, 0, 0, 0.015, 0x26322f);
-
   const camera = new THREE.PerspectiveCamera(68, 1, 0.035, 900);
   const weatherVisuals = createWeatherVisuals(scene, car);
   const emptyWindshield = new WindshieldRain();
@@ -209,7 +177,7 @@ export function createScene(canvas: HTMLCanvasElement) {
         wheel.rotation.y = pose.steering;
         for (const part of wheel.children) part.rotation.x = pose.rotation;
       }
-      steeringWheel.rotation.z = state.steering * 2.8;
+      updateInterior(state, view.eyeHeight);
       position.copy(physics.position);
       rotation.copy(physics.rotation);
       placeDriverCamera(camera, position, rotation, state.heading, view, headYaw);

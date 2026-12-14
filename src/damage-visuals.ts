@@ -3,7 +3,8 @@ import { DAMAGE_PANELS, type DamagePanel, type VehicleDamage } from './vehicle-d
 import { doors, fenders, roof } from './sedan-body.ts';
 
 /** Each panel owns its material and original geometry; repairs never accumulate transforms. */
-export function createDamageVisuals(paint = 0xc8cec8, roofHeight = 1.5) {
+export function createDamageVisuals(paint = 0xc8cec8, openCabin = false) {
+  const roofHeight = openCabin ? 1.67 : 1.5;
   const group = new THREE.Group();
   const panels = new Map<DamagePanel, { meshes: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>; original: Float32Array }[]; marks: THREE.Group }>();
   for (const panel of DAMAGE_PANELS) panels.set(panel, { meshes: [], marks: new THREE.Group() });
@@ -18,8 +19,8 @@ export function createDamageVisuals(paint = 0xc8cec8, roofHeight = 1.5) {
   // Independent body panels retain the original dimensions and collider footprint.
   addPanel('front', fenders(-1), 0, 0.51, -1.6);
   addPanel('rear', fenders(1), 0, 0.51, 1.6);
-  addPanel('left', doors(-1), -0.45, 0.51, 0);
-  addPanel('right', doors(1), 0.45, 0.51, 0);
+  addPanel('left', doors(-1, openCabin), -0.45, 0.51, 0);
+  addPanel('right', doors(1, openCabin), 0.45, 0.51, 0);
   addPanel('roof', roof(roofHeight), 0, roofHeight - 0.1, 0.22);
   const markMaterial = new THREE.MeshBasicMaterial({ color: 0x574c3f, side: THREE.DoubleSide });
   const scratchGeometry = new THREE.PlaneGeometry(1, 0.008);

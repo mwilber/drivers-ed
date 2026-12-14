@@ -142,6 +142,10 @@ Acceptance checks cover safe forward/reverse transitions, Park/Neutral propulsio
 
 ## Phase 6 — Cockpit visibility and instruments (first increment)
 
+The dashboard displays road speed, engine RPM, gear, throttle and brake, plus turn signals, headlights and the parking brake. The console shows the current neighborhood, compass heading and posted limit. The footer keeps key readings visible during head checks. Lowering the seat also lowers the steering column and instrument housing.
+
+On compact screens, use **Road**, **Map**, **Condition** or **Controls** to open a panel. Tap the same button or the driving view to close it. The gear selector remains available with the panels closed.
+
 - The driver remains in the left seat, with adjustable eye height (1.12–1.38 m), distance back (0.18–0.55 m), and vertical field of view (55–90°, default 68°). The bounds keep the eye inside the placeholder cabin. The default seating position preserves the earlier forward view and visible hood for lane/parking judgment.
 - Hold **J/L** for a 117° left/right shoulder check, or **K** for a rear-window check. Release to face forward. Opposing shoulder inputs cancel; Back takes priority, with a held shoulder choosing which way to turn. Head turns are independent of steering and gear. All three controls can be remapped, or held using the on-screen pointer/touch buttons. Focus loss, settings, reset, pointer cancellation, and lost capture release head inputs along with existing driving controls.
 - A labeled mirror strip displays an interior rearview and left/right side views from car-local mirror positions. Views are horizontally reflected, follow the physical chassis, and remain rear-facing during head checks. Side views point 17° outward and use a wider FOV than the interior mirror. They overlap the view behind the car, but adjacent blind spots require shoulder checks. The player's shell is omitted from mirror passes; these are simplified placeholder mirrors without glass optics or cabin/body occlusion.
