@@ -234,8 +234,8 @@ test('impact damage, scrape events and physical state match at 30/60/144 renderi
 
 test('repair restores every panel geometry, paint color and scratch visibility without stale transforms', () => {
   const damage = new VehicleDamage(), visuals = createDamageVisuals();
-  const meshes = [];
-  visuals.group.traverse(node => { if (node.isMesh && node.geometry.type === 'BoxGeometry') meshes.push(node); });
+  const meshes = visuals.group.children.filter(node => node.isMesh);
+  assert.equal(meshes.length, Object.keys(damage.panels).length);
   visuals.update(damage);
   const original = meshes.map(mesh => ({ positions: Array.from(mesh.geometry.attributes.position.array), color: mesh.material.color.getHex() }));
   for (let cycle = 0; cycle < 3; cycle++) {

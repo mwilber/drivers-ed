@@ -22,7 +22,7 @@ test('sedan proportions retain the existing footprint, roof height, wheelbase an
   const model = new THREE.Group(); model.add(a.group, cabin.group, body.group);
   const wheels = [];
   for (const x of [-0.78, 0.78]) for (const z of [-CAR.wheelbase / 2, CAR.wheelbase / 2]) {
-    const wheel = resources.wheel(); wheel.position.set(x, CAR.tireRadius, z); model.add(wheel); wheels.push(wheel);
+    const wheel = resources.wheel(x); wheel.position.set(x, CAR.tireRadius, z); model.add(wheel); wheels.push(wheel);
   }
   const bounds = new THREE.Box3().setFromObject(model);
   assert.ok(bounds.min.x >= -CAR.width / 2 - 0.01 && bounds.max.x <= CAR.width / 2 + 0.01);
@@ -31,6 +31,22 @@ test('sedan proportions retain the existing footprint, roof height, wheelbase an
   assert.equal(a.group.children[0].geometry, b.group.children[0].geometry);
   assert.equal(a.detail.children[0].geometry, b.detail.children[0].geometry);
   for (const wheel of wheels) for (let i = 0; i < 2; i++) assert.equal(wheel.children[i].geometry, wheels[0].children[i].geometry);
+});
+
+test('all four alloy faces sit on the outboard side of their tires as the wheels roll', () => {
+  const { scene, visuals, car } = fixture();
+  visuals.update([car], 0);
+  visuals.update([car], 0.1);
+  const wheels = scene.children[0].children.filter(n => n.name === 'sedan wheel');
+  assert.equal(wheels.length, 4);
+  for (const wheel of wheels) {
+    wheel.updateMatrix();
+    const rim = wheel.getObjectByName('wheel rim and spokes');
+    rim.geometry.computeBoundingBox();
+    const face = rim.geometry.boundingBox.clone().applyMatrix4(wheel.matrix);
+    const side = Math.sign(wheel.position.x);
+    assert.ok(Math.min(side * face.min.x, side * face.max.x) > Math.abs(wheel.position.x) + 0.1);
+  }
 });
 
 test('new player exterior leaves lane-edge, shoulder and rear sightlines clear at all seat extremes', () => {

@@ -94,25 +94,22 @@ export function createScene(canvas: HTMLCanvasElement) {
   chassis.add(car);
   // Shared exterior/wheels surround the validated open cockpit and damage panels.
   const paint = 0xc8cec8;
-  const damageVisuals = createDamageVisuals();
+  const damageVisuals = createDamageVisuals(paint, 1.67);
   car.add(damageVisuals.group);
   car.add(sedan.exterior().group);
   const headlightMaterials: THREE.MeshStandardMaterial[] = [];
   const rearLampMaterials: THREE.MeshStandardMaterial[] = [];
   const signalMaterials: { side: 'left' | 'right'; paint: THREE.MeshStandardMaterial }[] = [];
   for (const x of [-0.68, 0.68]) {
-    const lens = box(car, 0.32, 0.14, 0.05, x, 0.6, -CAR.length / 2 - 0.01, 0xd8dfd2);
     const lensPaint = new THREE.MeshStandardMaterial({ color: 0xd8dfd2, emissive: 0xfff4ce, emissiveIntensity: 0 });
-    lens.material = lensPaint;
+    car.add(sedan.lamp(x, -1, lensPaint));
     headlightMaterials.push(lensPaint);
-    const rearLamp = box(car, 0.32, 0.14, 0.05, x, 0.6, CAR.length / 2 + 0.01, 0x651b1a);
     const rearPaint = new THREE.MeshStandardMaterial({ color: 0x651b1a, emissive: 0xff2410, emissiveIntensity: 0 });
-    rearLamp.material = rearPaint;
+    car.add(sedan.lamp(x, 1, rearPaint));
     rearLampMaterials.push(rearPaint);
-    for (const z of [-CAR.length / 2 - 0.02, CAR.length / 2 + 0.02]) {
-      const signal = box(car, 0.14, 0.12, 0.05, Math.sign(x) * 0.84, 0.6, z, 0x8c6b32);
+    for (const end of [-1, 1]) {
       const signalPaint = new THREE.MeshStandardMaterial({ color: 0x8c6b32, emissive: 0xffa51f, emissiveIntensity: 0 });
-      signal.material = signalPaint;
+      car.add(sedan.lamp(x, end, signalPaint, true));
       signalMaterials.push({ side: x < 0 ? 'left' : 'right', paint: signalPaint });
     }
   }
@@ -135,7 +132,7 @@ export function createScene(canvas: HTMLCanvasElement) {
   const wheelMeshes: THREE.Group[] = [];
   for (const z of [-CAR.wheelbase / 2, CAR.wheelbase / 2]) {
     for (const x of [-SUSPENSION.trackWidth / 2, SUSPENSION.trackWidth / 2]) {
-      const wheel = sedan.wheel();
+      const wheel = sedan.wheel(x);
       wheel.position.set(x, -SUSPENSION.restLength, z);
       chassis.add(wheel);
       wheelMeshes.push(wheel);
