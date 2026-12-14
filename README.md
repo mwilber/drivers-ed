@@ -196,6 +196,12 @@ The traffic chassis is deliberately grounded: it can move horizontally and yaw, 
 
 Acceptance checks cover proportional rear impacts, side displacement/yaw, head-on impacts, a moving AI car striking a stationary player, glancing scratches on both cars, resting-contact safeguards, gradual recovery without pose/velocity replacement, blocked recovery cleanup, pooled visual restoration, and identical collision/damage outcomes at 30/60/144 Hz. A ten-minute Busy run includes the player, up to 16 dynamic traffic cars, AI, and neighborhood physics, checks route completion without routine impacts, and reports shared-step cost (about 0.18 ms on the development host). This measurement is not a browser/device frame-rate guarantee. All 100 regression tests pass.
 
+## Neighborhood scenery and impacts
+
+The sky, cloud cover, shadows and house windows respond to the lighting and weather settings. Homes have shingled roofs, siding, curtains and landscaping. Grass, concrete and asphalt use procedural surface detail. The hills on the horizon are a backdrop outside the driving area.
+
+Impacts from the player and traffic can bend roadside signs. Boards, plaques and the post collider tilt together. Tree crowns shake and shed leaves while the trunk stays rooted. Hedges, masonry and metal shed short-lived visual fragments. Buildings and traffic signal masts stay fixed. The simulation clock controls these effects, so pausing freezes them. **Repair** restores the car and leaves bent signs in place. **Reset** restores the neighborhood.
+
 ## Phase 9 — Pedestrians (first playable increment)
 
 - Three pedestrians use existing flush crossing ramps at the Lot, Town, and Garden junctions. Each waits, crosses at about 1.2 m/s, pauses at the opposite curb, and walks back without teleporting. They check physical car positions, both travel directions, reversing traffic, and the player's approach before stepping out. Signalized crossings start only during a compatible vehicle phase with enough clearance; this increment has no WALK signal fixtures. Once crossing, pedestrians continue to the other curb.
@@ -292,6 +298,8 @@ For actual browser DSP checks, run Vite and open **`/tests/audio-browser.html`**
 - `src/driving-lighting.ts`: Shared scene lighting, chassis-following headlights, and fixed shadow-map budget.
 - `src/windshield-rain.ts`: Deterministic water accumulation, swept-sector clearing, and world-space streak positions.
 - `src/weather-visuals.ts`: Bounded rain streaks, forward glass texture, and blade meshes.
+- `src/environment-impacts.ts` tracks sign deformation and short-lived impacts from vehicle contacts.
+- `src/environment-visuals.ts` renders sky, surface details and debris.
 - `src/scenery-visuals.ts`: Shared instanced buildings, varied branched trees with vertex shading, distance detail, deterministic asphalt, and resource budgets.
 - `src/pavement-visuals.ts`: Instanced pavement, sidewalks, driveways and paint, world asphalt UVs, concrete joint detail and resource budgets.
 - `src/road-paint.ts`: Shared authored crosswalk, control-bar, edge, center, parking and yield paint definitions.

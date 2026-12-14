@@ -51,7 +51,7 @@ export class VehicleDamage {
   private contacts = new Map<number, ContactHistory>();
   private events: DamageEvent[] = [];
 
-  update(samples: readonly DamageContact[], dt: number): void {
+  update(samples: readonly DamageContact[], dt: number, onImpact?: (event: DamageEvent) => void): void {
     this.time += dt;
     const seen = new Set<number>();
     for (const sample of samples) {
@@ -74,7 +74,9 @@ export class VehicleDamage {
         }
         history.armed = false;
         history.lastImpact = this.time;
-        this.emit(event('impact', severity));
+        const impact = event('impact', severity);
+        this.emit(impact);
+        onImpact?.(impact);
         this.revision++;
       }
       if (sample.closingSpeed < 0.3) history.armed = true;

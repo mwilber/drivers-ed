@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { APPROACHES, ROAD_SIGNS, ROAD_POSTS, SIGNAL_FIXTURES, LANE_ARROWS, type RoadSign } from './traffic-layout.ts';
 import { signalState } from './traffic-rules.ts';
+import type { EnvironmentImpacts } from './environment-impacts.ts';
 import { ROAD_HEIGHT } from './world-layout.ts';
 
 export const ROAD_FIXTURE_BUDGET = { drawCalls: 24, triangles: 5000, geometryBytes: 131072, textureBytes: 9437184 } as const;
@@ -157,9 +158,16 @@ export function createRoadVisuals(scene: THREE.Scene, canvasFactory: CanvasFacto
     const end = new THREE.Vector3(signal.x, 5.7, signal.z);
     add('Metal supports', cube, poleMaterial, (start.x + end.x) / 2, 5.7, (start.z + end.z) / 2, start.distanceTo(end), 0.12, 0.12, -Math.atan2(end.z - start.z, end.x - start.x));
   }
+  // Preserve each original transform, including boards that share a single post.
+  const fixtures: { mesh: THREE.InstancedMesh; matrices: THREE.Matrix4[]; posts: (typeof ROAD_POSTS[number] | undefined)[] }[] = [];
   for (const batch of pending.values()) {
     const mesh = new THREE.InstancedMesh(batch.geometry, batch.material, batch.matrices.length); mesh.name = batch.name;
     batch.matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix)); mesh.computeBoundingSphere();
+    if (batch.name.startsWith('Sign ') || batch.name === 'Metal supports') {
+      const posts = batch.matrices.map(matrix => ROAD_POSTS.find(p =>
+        Math.hypot(p.x - matrix.elements[12], p.z - matrix.elements[14]) < 0.1));
+      fixtures.push({ mesh, matrices: batch.matrices, posts });
+    }
     mesh.castShadow = batch.shadow; mesh.receiveShadow = batch.shadow || batch.name.startsWith('Lane arrows:'); group.add(mesh);
   }
   const colors = ['red', 'yellow', 'green'] as const;
@@ -171,7 +179,24 @@ export function createRoadVisuals(scene: THREE.Scene, canvasFactory: CanvasFacto
     group.add(mesh); return { mesh, color };
   });
   let previousState = '';
-  function update(seconds: number) {
+  const axis = new THREE.Vector3(), rotation = new THREE.Matrix4(), pivot = new THREE.Matrix4(), transformed = new THREE.Matrix4();
+  let lastRevision = 0;
+  function update(seconds: number, impacts?: EnvironmentImpacts) {
+    if (lastRevision !== (impacts?.revision ?? 0)) {
+      lastRevision = impacts?.revision ?? 0;
+      for (const { mesh, matrices, posts } of fixtures) {
+        matrices.forEach((original, i) => {
+          const post = posts[i], bend = post && impacts?.bends.get(post);
+          if (!post || !bend) return mesh.setMatrixAt(i, original);
+          rotation.makeRotationAxis(axis.set(bend.z, 0, -bend.x), bend.angle);
+          transformed.makeTranslation(post.x, 0, post.z).multiply(rotation)
+            .multiply(pivot.makeTranslation(-post.x, 0, -post.z)).multiply(original);
+          mesh.setMatrixAt(i, transformed);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+      }
+    }
     const state = signalState(seconds), key = `${state.ns}:${state.ew}`;
     if (key === previousState) return;
     previousState = key;

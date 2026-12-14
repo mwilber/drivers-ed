@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createImpactVisuals, createSky, surfaceDetail } from './environment-visuals.ts';
 import { createSceneryVisuals } from './scenery-visuals.ts';
 import { createPavementVisuals } from './pavement-visuals.ts';
 import { createRoadVisuals } from './road-visuals.ts';
@@ -53,6 +54,9 @@ export function createScene(canvas: HTMLCanvasElement) {
   const scene = new THREE.Scene();
   const lighting = createDrivingLighting(scene);
 
+  const sky = createSky(scene), debris = createImpactVisuals(scene);
+  surfaceDetail(material(0x879e6b), 'grass');
+  surfaceDetail(material(0x617a50), 'leaves');
   box(scene, 1800, 0.15, 1800, 0, -0.075, 0, 0x879e6b);
   const pavement = createPavementVisuals(scene);
   const vertices = rampVertices();
@@ -182,11 +186,13 @@ export function createScene(canvas: HTMLCanvasElement) {
       return { point: camera.position.clone(), forward: camera.getWorldDirection(new THREE.Vector3()), up: new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion) };
     },
     render(state: CarState, physics: VehiclePhysics, view: ViewSettings, headYaw: number, time: number, trafficTime = 0, traffic: readonly TrafficCar[] = [], pedestrians: readonly Pedestrian[] = [], timeOfDay: TimeOfDay = 'day', weather: Weather = 'dry', windshield = emptyWindshield, cyclists: readonly CyclistBody[] = []) {
-      scenery.update(physics.position);
+      scenery.update(physics.position, timeOfDay, physics.environment.bursts);
       pavement.update(physics.position, weather);
       lighting.update(timeOfDay, state.headlights, physics.position, physics.rotation, weather);
       weatherVisuals.update(weather, trafficTime, physics.position, windshield);
-      roadVisuals.update(trafficTime);
+      roadVisuals.update(trafficTime, physics.environment);
+      sky(timeOfDay, weather, lighting.sun);
+      debris(physics.environment);
       trafficVisuals.update(traffic, trafficTime, timeOfDay, weather, physics.position);
       pedestrianVisuals.update(pedestrians, trafficTime);
       cyclistVisuals.update(cyclists, trafficTime, timeOfDay, weather);

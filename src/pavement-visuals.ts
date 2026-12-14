@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PAVED_SURFACES, SIDEWALKS, DRIVEWAYS, ROAD_HEIGHT, SIDEWALK_HEIGHT, type Rect } from './world-layout.ts';
 import { ROAD_PAINT, YIELD_PAINT } from './road-paint.ts';
+import { surfaceDetail } from './environment-visuals.ts';
 import { createAsphaltTexture } from './scenery-visuals.ts';
 import type { Point } from './road-network.ts';
 import type { Weather } from './driving-conditions.ts';
@@ -30,19 +31,13 @@ export function createPavementVisuals(scene: THREE.Scene) {
   const cube = new THREE.BoxGeometry(1, 1, 1), plane = new THREE.PlaneGeometry(1, 1); plane.rotateX(-Math.PI / 2);
   const pose = new THREE.Object3D();
   const asphalt = new THREE.MeshStandardMaterial({ color: 0x596168, roughness: 0.92, map: createAsphaltTexture() });
-  // UVs use world metres after instancing, keeping a 2 m tile continuous across
-  // differently sized streets, aprons and the lot without per-surface geometry.
-  asphalt.onBeforeCompile = shader => {
-    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
-      #ifdef USE_MAP
-        vec4 pavementPosition = vec4(position, 1.0);
-        #ifdef USE_INSTANCING
-          pavementPosition = instanceMatrix * pavementPosition;
-        #endif
-        vMapUv = (modelMatrix * pavementPosition).xz * 0.5;
-      #endif`);
+  // Shared world coordinates keep the two-metre asphalt tile continuous across junctions.
+  surfaceDetail(asphalt, 'asphalt');
+  const concrete = (color: number) => {
+    const material = new THREE.MeshStandardMaterial({ color, roughness: 0.92 });
+    surfaceDetail(material, 'concrete');
+    return material;
   };
-  asphalt.customProgramCacheKey = () => 'world-pavement-uv-v1';
   function batch(name: string, geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial, count: number, castsShadow: boolean) {
     const mesh = new THREE.InstancedMesh(geometry, material, count); mesh.name = name;
     mesh.castShadow = castsShadow; mesh.receiveShadow = true; group.add(mesh); return mesh;
@@ -55,8 +50,8 @@ export function createPavementVisuals(scene: THREE.Scene) {
     mesh.computeBoundingSphere(); return mesh;
   }
   rectangles('Asphalt', PAVED_SURFACES, asphalt, ROAD_HEIGHT);
-  rectangles('Sidewalks', SIDEWALKS, new THREE.MeshStandardMaterial({ color: 0xc9c8b9, roughness: 0.92 }), SIDEWALK_HEIGHT);
-  rectangles('Driveways', DRIVEWAYS, new THREE.MeshStandardMaterial({ color: 0xb8b9aa, roughness: 0.92 }), ROAD_HEIGHT);
+  rectangles('Sidewalks', SIDEWALKS, concrete(0xc9c8b9), SIDEWALK_HEIGHT);
+  rectangles('Driveways', DRIVEWAYS, concrete(0xb8b9aa), ROAD_HEIGHT);
   for (const color of new Set(ROAD_PAINT.map(line => line.color))) {
     const lines = ROAD_PAINT.filter(line => line.color === color);
     const mesh = batch(`Paint ${color.toString(16)}`, cube, new THREE.MeshStandardMaterial({ color, roughness: 1 }), lines.length, false);
