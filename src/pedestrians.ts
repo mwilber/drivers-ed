@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { CROSSINGS, STREETS, type Crossing, type Point } from './road-network.ts';
 import { signalState } from './traffic-rules.ts';
+import { advanceMotion, pedestrianMotion } from './pedestrian-motion.ts';
 import { FIXED_STEP } from './simulation-clock.ts';
 import { ROAD_HEIGHT } from './world-layout.ts';
 import { CAR } from './vehicle-config.ts';
@@ -10,6 +11,7 @@ import type { VehiclePhysics } from './vehicle-physics.ts';
 export const PEDESTRIAN = { mass: 75, radius: 0.26, height: 1.7, speed: 1.35, clearanceSpeed: 1.15, acceleration: 4, retirementSeconds: 20 } as const;
 export interface Pedestrian extends Point {
   id: number; crossing: Crossing; side: number; state: 'waiting' | 'crossing' | 'fallen';
+  motion: ReturnType<typeof pedestrianMotion>;
   body: RAPIER.RigidBody; wait: number; fallenFor: number; speed: number;
 }
 export interface CrossingHazard { crossing: Crossing; entered?: boolean }
@@ -62,7 +64,7 @@ export class Pedestrians {
       .setMass(PEDESTRIAN.mass).setFriction(0.12).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min).setRestitution(0).setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS), body);
     this.physics.setColliderMaterial(collider.handle, 'pedestrian');
     const person: Pedestrian = { id: this.nextId++, crossing: c, side, state: progress > 0 ? 'crossing' : 'waiting', body,
-      x: body.translation().x, z: body.translation().z, wait, fallenFor: 0, speed: 0 };
+      x: body.translation().x, z: body.translation().z, wait, motion: pedestrianMotion(), fallenFor: 0, speed: 0 };
     this.people.push(person);
     this.physics.registerContactBody(body, contacts => {
       if (person.state === 'fallen') return;
@@ -70,6 +72,11 @@ export class Pedestrians {
       const q = body.rotation(), up = 1 - 2 * (q.x ** 2 + q.z ** 2);
       if (!impact && up > 0.65) return;
       person.state = 'fallen'; body.resetForces(true); body.resetTorques(true);
+      // A flatter resting profile resists barrel rolling and lets the shoulders
+      // and back settle against the road. Preserve the solver's velocity and mass.
+      collider.setShape(new RAPIER.RoundCuboid(0.105, 0.73, 0.035, 0.12));
+      collider.setMass(PEDESTRIAN.mass);
+      body.recomputeMassPropertiesFromColliders();
       collider.setFriction(0.65); collider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average); this.events.push(person.id);
       if (this.events.length > 32) this.events.shift();
     });
@@ -123,7 +130,10 @@ export class Pedestrians {
   }
   afterStep(dt = FIXED_STEP): void {
     for (const p of [...this.people]) {
-      const v = p.body.linvel(), pos = p.body.translation(); p.x = pos.x; p.z = pos.z; p.speed = Math.hypot(v.x, v.z);
+      const v = p.body.linvel(), pos = p.body.translation();
+      p.speed = Math.hypot(v.x, v.z);
+      advanceMotion(p, dt, Math.hypot(pos.x - p.x, pos.z - p.z), v);
+      p.x = pos.x; p.z = pos.z;
       if (p.state === 'fallen') { p.fallenFor += dt; if (p.fallenFor >= PEDESTRIAN.retirementSeconds) this.remove(p); }
     }
   }
