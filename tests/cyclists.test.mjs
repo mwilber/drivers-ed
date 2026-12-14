@@ -235,10 +235,44 @@ test('collision example works with ordinary controls; rider/bicycle state and ev
     const clock = new SimulationClock();
     for (let i = 0; i < fps * 6; i++) clock.advance(1 / fps, () => w.step({ ...released, forward: true }));
     assert.equal(entry.state, 'fallen');
-    snapshots.push(JSON.stringify({ bodies: [entry.rider, entry.bicycle].map(b => ({ p: b.translation(), q: b.rotation(), v: b.linvel() })), events: w.bikes.drainEvents(), player: w.sim.position, damage: w.sim.damage.panels }));
+    snapshots.push(JSON.stringify({ motion: entry.motion, crank: entry.pedalAngle, wheel: entry.wheelAngle, bodies: [entry.rider, entry.bicycle].map(b => ({ p: b.translation(), q: b.rotation(), v: b.linvel() })), events: w.bikes.drainEvents(), player: w.sim.position, damage: w.sim.damage.panels }));
     const saved = entry.rider.translation(); clock.reset(); assert.deepEqual(entry.rider.translation(), saved);
   }
   assert.equal(snapshots[0], snapshots[1]); assert.equal(snapshots[1], snapshots[2]);
+});
+
+test('hands and soles stay on the grips and pedals through a revolution, then release on impact', async t => {
+  const w = await world(t);
+  const actor = w.traffic.add(['middle-n:center>north'], 22, 5, 'cyclist');
+  w.bikes.sync(w.traffic.cars);
+  const entry = w.bikes.getBody(actor.id);
+  const scene = new THREE.Scene(), visuals = createCyclistVisuals(scene);
+  visuals.update([entry], 0);
+  const [bike, rider] = scene.children;
+  const pedals = bike.children.filter(c => c.name === 'pedal');
+  const feet = rider.getObjectsByProperty('name', 'foot');
+  const arms = rider.getObjectsByProperty('name', 'forearm');
+  assert.equal(pedals.length, 2);
+  for (let i = 0; i < 24; i++) {
+    entry.pedalAngle = i * Math.PI / 12;
+    visuals.update([entry], i);
+    for (const [j, pedal] of pedals.entries()) {
+      const sole = feet[j].localToWorld(new THREE.Vector3(0, -0.085, -0.075));
+      assert.ok(sole.distanceTo(pedal.localToWorld(new THREE.Vector3(0, 0.013, 0))) < 0.001);
+      const hand = arms[j].localToWorld(new THREE.Vector3(0, -0.298, 0));
+      assert.ok(hand.distanceTo(bike.localToWorld(new THREE.Vector3(j ? 0.203 : -0.203, 0.46, -0.5))) < 0.001);
+    }
+  }
+  const crank = entry.pedalAngle;
+  entry.state = 'fallen';
+  entry.rider.setLinvel({ x: 6, y: 0, z: -5 }, true);
+  w.bikes.afterStep();
+  assert.ok(entry.motion.flex > 0 && entry.motion.roll < 0);
+  assert.ok(entry.wheelAngle > 0);
+  assert.equal(entry.pedalAngle, crank);
+  visuals.update([entry], 25);
+  assert.ok(feet[0].localToWorld(new THREE.Vector3(0, -0.085, -0.075))
+    .distanceTo(pedals[0].localToWorld(new THREE.Vector3(0, 0.013, 0))) > 0.01);
 });
 
 test('pooled visuals follow each physical body, disable pedaling after a fall, and expose lamps at night/in rain', async t => {
@@ -247,10 +281,15 @@ test('pooled visuals follow each physical body, disable pedaling after a fall, a
   for (const [i, b] of [w.entry.bicycle, w.entry.rider].entries()) {
     assert.equal(scene.children[i].position.y, b.translation().y); assert.equal(scene.children[i].quaternion.x, b.rotation().x);
   }
-  const legs = scene.children[1].children.filter(c => c.isGroup); assert.ok(legs.every(l => l.rotation.x === 0));
+  const knees = scene.children[1].getObjectsByProperty('name', 'shin');
+  assert.equal(knees.length, 2);
+  assert.ok(knees.every(l => l.rotation.x < 0));
+  const angle = scene.children[0].getObjectByName('crank').rotation.x;
   const lamps = scene.children[0].children.filter(c => c.isMesh && c.material.emissiveIntensity === 2);
+  assert.equal(lamps.length, 2);
   assert.ok(lamps.every(l => l.visible)); visuals.update(w.bikes.riders, 5, 'day'); assert.ok(lamps.every(l => !l.visible));
   visuals.update(w.bikes.riders, 6, 'day', 'rain'); assert.ok(lamps.every(l => l.visible));
+  assert.equal(scene.children[0].getObjectByName('crank').rotation.x, angle);
   visuals.update([], 6); assert.ok(scene.children.every(g => !g.visible));
 });
 

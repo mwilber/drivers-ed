@@ -48,8 +48,9 @@ function join(...parts: THREE.BufferGeometry[]) {
   return geometry;
 }
 
-function pedestrianModel(index: number) {
-  const { skin, hair, coat, pants, accent } = outfits[index % outfits.length];
+function pedestrianModel(index: number, cycling = false) {
+  const { skin, hair, coat: jacketColor, pants, accent } = outfits[index % outfits.length];
+  const coat = cycling ? [0xf0712d, 0xc2db39, 0x2788ba][index] : jacketColor;
   const dark = 0x23272c, sole = 0xd3cec3;
   const face = [
     contour(skin, [[0.018, 0.039, 0.052, -0.031], [0.061, 0.076, 0.087, -0.014],
@@ -75,8 +76,19 @@ function pedestrianModel(index: number) {
     if (index === 0) jacket.push(oval(dark, side * 0.126, 0.4, -0.087, 0.022, 0.113, 0.027));
   }
   if (index === 0) jacket.push(oval(0x384759, 0, 0.289, 0.127, 0.153, 0.215, 0.084));
-  if (index === 1) face.push(oval(hair, 0, 0.202, 0.127, 0.063, 0.063, 0.062));
-  if (index === 2) face.push(oval(dark, 0, 0.215, 0, 0.109, 0.063, 0.12, 12),
+  if (cycling) {
+    face.push(oval(dark, 0, 0.2, 0.012, 0.119, 0.057, 0.146, 12),
+      oval(index === 1 ? 0x28405a : 0xf7f4e7, 0, 0.232, 0.015, 0.121, 0.082, 0.154, 16),
+      oval(dark, 0, 0.192, -0.103, 0.098, 0.009, 0.072));
+    for (const side of [-1, 1]) {
+      face.push(oval(dark, side * 0.046, 0.299, 0.013, 0.014, 0.013, 0.082),
+        oval(dark, side * 0.105, 0.252, 0.02, 0.015, 0.012, 0.079),
+        oval(dark, 0, 0, 0, 0.009, 0.098, 0.009).rotateX(0.22).rotateZ(-side * 0.29)
+          .translate(side * 0.083, 0.11, -0.04));
+    }
+    jacket.push(contour(0xe7ece5, [[0.305, 0.183, 0.128], [0.347, 0.193, 0.135]], 12));
+  } else if (index === 1) face.push(oval(hair, 0, 0.202, 0.127, 0.063, 0.063, 0.062));
+  else if (index === 2) face.push(oval(dark, 0, 0.215, 0, 0.109, 0.063, 0.12, 12),
     oval(dark, 0, 0.19, -0.098, 0.096, 0.012, 0.088));
   return {
     torso: join(...jacket), head: join(...face),
@@ -92,3 +104,4 @@ function pedestrianModel(index: number) {
 }
 
 export const pedestrianModels = () => outfits.map((_, i) => pedestrianModel(i));
+export const cyclistModels = () => outfits.map((_, i) => pedestrianModel(i, true));

@@ -1,4 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
+import { advanceImpact, impactMotion } from './pedestrian-motion.ts';
 import { CYCLIST } from './cyclist-config.ts';
 import { ROAD_HEIGHT } from './world-layout.ts';
 import { FIXED_STEP } from './simulation-clock.ts';
@@ -13,6 +14,8 @@ const clamp = (v: number, limit: number) => Math.max(-limit, Math.min(limit, v))
 const yaw = (q: RAPIER.Rotation) => Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y ** 2 + q.z ** 2));
 export interface CyclistBody {
   actor: TrafficCar; bicycle: RAPIER.RigidBody; rider: RAPIER.RigidBody;
+  motion: ReturnType<typeof impactMotion>;
+  wheelAngle: number; pedalAngle: number; wheelSpeed: number;
   spawnVelocity?: RAPIER.Vector;
   joint?: RAPIER.MultibodyJoint; state: 'riding' | 'fallen'; fallenFor: number; blockedFor: number;
 }
@@ -48,6 +51,11 @@ export class CyclistPhysics {
     entry.state = 'fallen'; entry.actor.fallen = true; entry.actor.recovering = true; entry.actor.driveSpeed = 0;
     this.traffic.releaseReservations(entry.actor);
     if (entry.joint) { this.physics.world.removeMultibodyJoint(entry.joint, true); entry.joint = undefined; }
+    // The released rider can settle on a shoulder or back instead of rolling on a capsule.
+    const collider = entry.rider.collider(0);
+    collider.setShape(new RAPIER.RoundCuboid(0.105, 0.73, 0.035, 0.12));
+    collider.setMass(CYCLIST.riderMass);
+    entry.rider.recomputeMassPropertiesFromColliders();
     for (const body of [entry.bicycle, entry.rider]) {
       body.resetForces(true); body.resetTorques(true);
       for (let i = 0; i < body.numColliders(); i++) {
@@ -83,7 +91,9 @@ export class CyclistPhysics {
     // Removing this joint on impact still releases two independent finite-mass bodies.
     const joint = world.createMultibodyJoint(RAPIER.JointData.fixed({ x: 0, y: 0.8, z: 0.12 }, identity, { x: 0, y: 0, z: 0 }, identity), bicycle, rider, true);
     joint.setContactsEnabled(false);
-    const entry: CyclistBody = { actor, bicycle, rider, joint, spawnVelocity: actor.speed ? velocity : undefined, state: 'riding', fallenFor: 0, blockedFor: 0 };
+    const entry: CyclistBody = { actor, bicycle, rider, joint,
+      motion: { ...impactMotion(), lastVelocity: velocity }, wheelAngle: 0, pedalAngle: 0, wheelSpeed: actor.speed / CYCLIST.wheelRadius,
+      spawnVelocity: actor.speed ? velocity : undefined, state: 'riding', fallenFor: 0, blockedFor: 0 };
     for (const body of [bicycle, rider]) this.physics.registerContactBody(body, contacts => this.fall(entry, contacts));
     return entry;
   }
@@ -132,11 +142,20 @@ export class CyclistPhysics {
       entry.spawnVelocity = undefined;
       const { bicycle, actor } = entry, pos = bicycle.translation(), heading = yaw(bicycle.rotation()), v = bicycle.linvel();
       const pose = { x: pos.x, z: pos.z, heading, speed: -v.x * Math.sin(heading) - v.z * Math.cos(heading) };
-      if (entry.state === 'fallen') { Object.assign(actor, pose); entry.fallenFor += dt; }
-      else {
+      const riderVelocity = entry.rider.linvel();
+      if (entry.state === 'fallen') {
+        Object.assign(actor, pose);
+        entry.fallenFor += dt;
+        advanceImpact(entry.motion, entry.rider.rotation(), riderVelocity, dt);
+        entry.wheelSpeed *= Math.exp(-1.4 * dt);
+      } else {
+        entry.motion.lastVelocity = riderVelocity;
+        entry.wheelSpeed = pose.speed / CYCLIST.wheelRadius;
+        entry.pedalAngle = (entry.pedalAngle + entry.wheelSpeed * dt / 2.25) % (2 * Math.PI);
         const deviation = this.traffic.reconcile(actor, pose);
         entry.blockedFor = deviation > 0.8 ? entry.blockedFor + dt : 0;
       }
+      entry.wheelAngle = (entry.wheelAngle + entry.wheelSpeed * dt) % (2 * Math.PI);
       if (entry.fallenFor >= CYCLIST.retirementSeconds || entry.blockedFor >= CYCLIST.retirementSeconds) {
         this.traffic.retire(actor); this.remove(entry); this.bodies.delete(id);
       }
