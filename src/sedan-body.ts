@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAR } from './vehicle-config.ts';
 
 type Point = [number, number, number];
@@ -66,4 +67,30 @@ export function roof(height: number) {
       [x, y - 0.026 * (x / 0.69) ** 2 - (Math.abs(x) === 0.69 ? 0.052 : 0), z]);
   });
   return loft(rows);
+}
+
+// Shared inset engine bay, drawn only after a hood comes off.
+const engineParts = [
+  new THREE.BoxGeometry(1.42, 0.23, 1.24).translate(0, 0.01, 0.22),
+  new THREE.BoxGeometry(0.66, 0.14, 0.54).translate(-0.05, 0.19, 0.19),
+  new THREE.BoxGeometry(0.32, 0.12, 0.41).translate(0.47, 0.17, 0.17),
+  new THREE.BoxGeometry(1.36, 0.25, 0.08).translate(0, 0.18, 0.65),
+  new THREE.BoxGeometry(1.18, 0.1, 0.08).translate(0, 0.16, -0.3),
+  ...[-2, -1, 0, 1, 2].map(i => new THREE.BoxGeometry(0.035, 0.022, 0.39).translate(i * 0.1 - 0.05, 0.27, 0.19)),
+  new THREE.CylinderGeometry(0.055, 0.055, 0.061, 10).translate(-0.51, 0.19, 0.15),
+  ...[-1, 1].map(side => new THREE.BoxGeometry(0.095, 0.32, 1.06).translate(side * 0.67, 0.192, 0.2)),
+];
+engineParts.forEach((g, i) => {
+  const tint = new THREE.Color(i === 10 ? 0xdbaf40 : i >= 4 && i < 10 ? 0x81878a : i === 1 ? 0x363a3c : 0x181a1e);
+  const colors = new THREE.BufferAttribute(new Float32Array(g.attributes.position!.count * 3), 3);
+  for (let j = 0; j < colors.count; j++) colors.setXYZ(j, tint.r, tint.g, tint.b);
+  g.setAttribute('color', colors);
+});
+const engineGeometry = mergeGeometries(engineParts)!;
+const engineMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.23 });
+export function engineBay() {
+  const engine = new THREE.Mesh(engineGeometry, engineMaterial);
+  engine.name = 'engine bay';
+  engine.visible = false;
+  return engine;
 }

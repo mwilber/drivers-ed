@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { DAMAGE_PANELS, type DamagePanel, type VehicleDamage } from './vehicle-damage.ts';
 import { SUSPENSION } from './vehicle-config.ts';
 import { windshieldFractures } from './glass-damage.ts';
-import { doors, fenders, roof } from './sedan-body.ts';
+import { doors, engineBay, fenders, roof } from './sedan-body.ts';
 
 /** Each panel owns its material and original geometry; repairs never accumulate transforms. */
 export function createDamageVisuals(paint = 0xc8cec8, openCabin = false) {
@@ -24,6 +24,27 @@ export function createDamageVisuals(paint = 0xc8cec8, openCabin = false) {
   addPanel('left', doors(-1, openCabin), -0.45, 0.51, 0);
   addPanel('right', doors(1, openCabin), 0.45, 0.51, 0);
   addPanel('roof', roof(roofHeight), 0, roofHeight - 0.1, 0.22);
+  // Split the broad upper strip of the front loft from its two fenders.
+  const front = panels.get('front')!.meshes[0].mesh;
+  const intact = front.geometry.index!;
+  const hoodIndices: number[] = [], remaining: number[] = [];
+  const vertices = front.geometry.attributes.position!;
+  for (let i = 0; i < intact.count; i += 3) {
+    const face = [intact.getX(i), intact.getX(i + 1), intact.getX(i + 2)];
+    const top = face.every(v => vertices.getY(v) > 0.27 && Math.abs(vertices.getX(v)) < 0.71);
+    (top ? hoodIndices : remaining).push(...face);
+  }
+  const exposed = new THREE.Uint16BufferAttribute(remaining, 1);
+  const hood = new THREE.BufferGeometry();
+  hood.setAttribute('position', vertices);
+  hood.setAttribute('normal', front.geometry.attributes.normal!);
+  hood.setIndex(hoodIndices);
+  // This template shares the live dented vertices and never draws on the car.
+  const lid = new THREE.Mesh(hood, front.material);
+  lid.name = 'hood';
+  lid.position.copy(front.position);
+  const engine = engineBay();
+  front.add(engine);
   const glass = openCabin ? windshieldFractures() : undefined;
   if (glass) group.add(glass.lines);
   const markMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, side: THREE.DoubleSide });
@@ -110,7 +131,7 @@ export function createDamageVisuals(paint = 0xc8cec8, openCabin = false) {
   let revision = -1;
   let lastDamage: VehicleDamage | undefined;
   return {
-    group,
+    group, lid,
     // Trim and mirrored lenses share source geometry until the first dent.
     bindTrim(...parts: THREE.Object3D[]) {
       for (const part of parts) part.traverse(mesh => {
@@ -122,6 +143,7 @@ export function createDamageVisuals(paint = 0xc8cec8, openCabin = false) {
       if (lastDamage === damage && revision === damage.revision) return;
       lastDamage = damage;
       revision = damage.revision;
+      front.geometry.setIndex(intact);
       for (const panel of DAMAGE_PANELS) {
         const { dent, scratch } = damage.panels[panel];
         const visual = panels.get(panel)!;
@@ -139,6 +161,8 @@ export function createDamageVisuals(paint = 0xc8cec8, openCabin = false) {
         if (mesh.geometry === source) mesh.geometry = source.clone();
         deform(mesh, source.attributes.position!.array, damage);
       }
+      engine.visible = damage.lostParts.has('hood');
+      if (engine.visible) front.geometry.setIndex(exposed);
       glass?.update(damage);
     },
   };

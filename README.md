@@ -127,7 +127,9 @@ The test suite checks flat-ground settling, performance targets, held steering a
 
 The acceptance checks cover proportional light/heavy damage, front/rear/side location, glancing scrapes, repeated impacts, sustained resting contact with the accelerator held, stable maximum handling penalties, baseline equivalence with penalties disabled, repair/reset, restoration of original panel geometry/materials, and identical damage/events/vehicle state at 30/60/144 Hz. Earlier driving and terrain checks remain passing.
 
-This is a game damage model, not crash deformation or a real vehicle safety/calibration model. Dents affect appearance without changing collision shapes. Wheel damage is localized to the strongest sampled contact; detailed structural damage, detached parts, loose glass fragments, and saving damage across page reloads are outside this increment.
+Hard collisions can tear lamps, bumper covers, side sills, grilles and plates from player and traffic cars. A severe frontal impact can rip the hood off and expose the engine bay. Detached parts retain their dents, tumble, bounce and slide on a flat road plane. They are visual effects with no collision forces on other road users. They clear after 12 simulation seconds or when the vehicle is removed or repaired. Missing parts stay off until repair or reset.
+
+This is a game damage model, not crash deformation or a real vehicle safety/calibration model. Dents affect appearance without changing collision shapes. Wheel damage is localized to the strongest sampled contact; detailed structural damage, loose glass fragments, and saving damage across page reloads are outside this increment.
 
 ## Phase 5 — Driver controls
 

@@ -1,3 +1,4 @@
+import { createBreakaway } from './breakaway.ts';
 import * as THREE from 'three';
 import { createImpactVisuals, createSky, surfaceDetail } from './environment-visuals.ts';
 import { createSceneryVisuals } from './scenery-visuals.ts';
@@ -113,7 +114,10 @@ export function createScene(canvas: HTMLCanvasElement) {
       signalMaterials.push({ side: x < 0 ? 'left' : 'right', paint: signalPaint });
     }
   }
-  damageVisuals.bindTrim(exterior.group, ...car.children.filter(child => child instanceof THREE.Mesh));
+  const lenses = car.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh);
+  damageVisuals.bindTrim(exterior.group, ...lenses);
+  const breakaway = createBreakaway(scene);
+  const parts = [...exterior.parts, damageVisuals.lid, ...lenses];
   const updateInterior = createInterior(car);
   const wheelMeshes: THREE.Group[] = [];
   for (const z of [-CAR.wheelbase / 2, CAR.wheelbase / 2]) {
@@ -159,6 +163,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       scenery.update(physics.position, timeOfDay, physics.environment.bursts);
       pavement.update(physics.position, weather);
       lighting.update(timeOfDay, state.headlights, physics.position, physics.rotation, weather);
+      for (const beam of lighting.beams) beam.visible = !physics.damage.lostParts.has('front lamp ' + Math.sign(beam.position.x));
       weatherVisuals.update(weather, trafficTime, physics.position, windshield);
       roadVisuals.update(trafficTime, physics.environment);
       sky(timeOfDay, weather, lighting.sun);
@@ -172,6 +177,9 @@ export function createScene(canvas: HTMLCanvasElement) {
       for (const signal of signalMaterials) signal.paint.emissiveIntensity = indicatorLit(state) && (state.indicator === signal.side || state.indicator === 'hazards') ? 3 : 0;
       chassis.position.copy(physics.position);
       chassis.quaternion.copy(physics.rotation);
+      for (const lens of lenses) lens.visible = true;
+      breakaway.update(physics.damage, car, state.speed, parts);
+      breakaway.step([physics.damage]);
       for (let i = 0; i < wheelMeshes.length; i++) {
         const pose = physics.wheels[i]!;
         const wheel = wheelMeshes[i]!;

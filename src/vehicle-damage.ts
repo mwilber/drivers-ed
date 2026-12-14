@@ -42,7 +42,30 @@ export function damagePanelAt(point: DamageVector, normal?: DamageVector): Damag
 }
 
 /** Persistent damage; transient contacts and bounded audio events are simulation-time based. */
+export interface PartLoss { speed: number; side: number; time: number }
 export class VehicleDamage {
+  readonly lostParts = new Map<string, PartLoss>();
+  get seconds() { return this.time; }
+
+  private breakParts(panel: DamagePanel, hit: DamageContact) {
+    const speed = hit.closingSpeed;
+    const side = hit.localPoint.x < 0 ? -1 : 1;
+    const lose = (key: string, threshold: number) => {
+      if (speed >= threshold && !this.lostParts.has(key)) this.lostParts.set(key, { speed, side, time: this.time });
+    };
+    if (panel === 'roof') return;
+    const end = hit.localPoint.z < 0 ? 'front' : 'rear';
+    if (panel === 'left' || panel === 'right') {
+      lose(panel + ' sill', 7);
+      if (Math.abs(hit.localPoint.z) < 1.4) return;
+    }
+    lose(end + ' lamp ' + side, 6);
+    lose(end + ' lamp ' + -side, Math.abs(hit.localPoint.x) < 0.32 ? 9 : 16);
+    lose(end + ' bumper', 9);
+    lose(end === 'front' ? 'grille' : 'plate', 11);
+    if (end === 'front') lose('hood', 14);
+  }
+
   readonly panels = Object.fromEntries(DAMAGE_PANELS.map(panel => [panel, { dent: 0, scratch: 0 }])) as Record<DamagePanel, PanelDamage>;
   // Preserve separate impact sites without changing the handling or event model.
   readonly strikes: { panel: DamagePanel; point: DamageVector; depth: number }[] = [];
@@ -69,6 +92,7 @@ export class VehicleDamage {
       // Require both inward motion and a solver impulse. Support/resting forces alone cannot damage paint.
       if (history.armed && sample.closingSpeed >= DAMAGE.minimumImpactSpeed && sample.impulse > CAR.mass * 0.15 && this.time - history.lastImpact >= DAMAGE.impactCooldown) {
         const severity = clamp((sample.closingSpeed - DAMAGE.minimumImpactSpeed) / (DAMAGE.fullSeveritySpeed - DAMAGE.minimumImpactSpeed));
+        this.breakParts(panel, sample);
         const depth = 0.04 + severity * 0.7;
         const nearby = this.strikes.find(s => s.panel === panel &&
           Math.hypot(s.point.x - sample.localPoint.x, s.point.z - sample.localPoint.z) < 0.32);
@@ -128,6 +152,7 @@ export class VehicleDamage {
     this.events = this.events.filter(event => event.kind === 'scrape-end');
     for (const history of this.contacts.values()) this.endScrape(history);
     for (const panel of DAMAGE_PANELS) Object.assign(this.panels[panel], { dent: 0, scratch: 0 });
+    this.lostParts.clear();
     this.strikes.length = 0;
     this.scrapes.clear();
     this.suspension.fill(0);

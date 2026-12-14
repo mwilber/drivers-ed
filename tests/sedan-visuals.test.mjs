@@ -150,3 +150,56 @@ test('batched scratch marks grow and repair without reallocating or leaking betw
   assert.ok(marks.every(mark => !mark.visible && mark.children[0].count === 0));
   marks.forEach((mark, i) => assert.equal(mark.children[0].instanceMatrix.array, buffers[i]));
 });
+
+test('parts detach once, tumble independently on simulation time and disappear on repair', () => {
+  const { scene, car, visuals } = fixture();
+  const strike = speed => car.damage.update([{ obstacle: 1, closingSpeed: speed, tangentSpeed: 0, impulse: 20000,
+    localPoint: { x: -0.65, y: 0, z: -2.2 }, normal: { x: 0, y: 0, z: -1 }, point: { x: 0, y: 0, z: 0 }, material: 'vehicle' }], 1/120);
+  const pieces = () => scene.children.filter(m => m.name.startsWith('detached '));
+  strike(4);
+  visuals.update([car], 0);
+  assert.equal(pieces().length, 0);
+  car.damage.update([], 1);
+  strike(8);
+  visuals.update([car], 1);
+  assert.deepEqual(pieces().map(m => m.name), ['detached headlight']);
+  car.damage.update([], 1);
+  strike(20);
+  visuals.update([car], 2);
+  const hood = scene.getObjectByName('detached hood');
+  const start = hood.position.clone(), rotation = hood.quaternion.clone();
+  assert.equal(pieces().length, 5);
+  assert.equal(scene.getObjectByName('front bumper').visible, false);
+  car.x += 40;
+  visuals.update([car], 3);
+  assert.ok(hood.position.equals(start));
+  car.damage.update([], 0.35);
+  visuals.update([car], 3.35);
+  assert.ok(hood.position.y > start.y + 1 && hood.position.distanceTo(start) < 10);
+  assert.ok(hood.quaternion.angleTo(rotation) > 0.2);
+  car.damage.update([], 4);
+  visuals.update([car], 7.35);
+  assert.ok(hood.position.y < 0.3);
+  assert.equal(pieces().length, 5);
+  car.damage.repair();
+  visuals.update([car], 8);
+  assert.equal(pieces().length, 0);
+  assert.equal(scene.getObjectByName('front bumper').visible, true);
+});
+
+test('side trim and rear assemblies expire without respawning or leaking into another car', () => {
+  const { scene, car, visuals, traffic } = fixture();
+  car.damage.update([{ obstacle: 1, closingSpeed: 15, tangentSpeed: 0, impulse: 20000,
+    localPoint: { x: 0.9, y: 0, z: 1.8 }, localNormal: { x: 1, y: 0, z: 0 } }], 0.01);
+  visuals.update([car], 0);
+  assert.ok(scene.getObjectByName('detached right sill'));
+  assert.ok(scene.getObjectByName('detached plate'));
+  assert.equal(scene.getObjectByName('left sill').visible, true);
+  car.damage.update([], 13);
+  visuals.update([car], 13);
+  visuals.update([car], 14);
+  assert.equal(scene.getObjectByName('detached right sill'), undefined);
+  assert.equal(scene.getObjectByName('right sill').visible, false);
+  visuals.update([traffic.add(['middle-n:center>north'])], 15);
+  assert.equal(scene.getObjectByName('right sill').visible, true);
+});

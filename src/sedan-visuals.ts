@@ -75,15 +75,35 @@ export function createSedanResources() {
   const metal = new THREE.MeshStandardMaterial({ color: 0xd2d9de, roughness: 0.28, metalness: 0.35 });
   const tire = new THREE.MeshStandardMaterial({ color: 0x191b1d, roughness: 0.95 });
   const glass = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.17, side: THREE.DoubleSide });
-  const trim = [
-    box(1.3, 0.12, 0.04, 0, 0.337, -2.231), box(1.34, 0.105, 0.04, 0, 0.305, 2.231),
-    box(0.88, 0.23, 0.012, 0, 0.59, -2.245), box(0.56, 0.17, 0.012, 0, 0.56, 2.245),
-    box(1.32, 0.25, 3.94, 0, 0.31, 0),
-  ];
+  // Separate assemblies keep their trim when torn away.
+  const finish = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.2, roughness: 0.47 });
+  function assembly(base: THREE.BufferGeometry, accents: THREE.BufferGeometry[] = []) {
+    const parts = [base, ...accents];
+    for (const part of parts) {
+      const color = part === base ? dark.color : metal.color;
+      const colors = new THREE.Float32BufferAttribute(new Float32Array(part.attributes.position!.count * 3), 3);
+      for (let i = 0; i < colors.count; i++) colors.setXYZ(i, color.r, color.g, color.b);
+      part.setAttribute('color', colors);
+    }
+    return merge(parts);
+  }
+  const detachable = {
+    'front bumper': assembly(box(1.3, 0.12, 0.07, 0, 0.337, -2.216),
+      [-1, 1].map(side => box(0.19, 0.017, 0.006, side * 0.527, 0.365, -2.2495))),
+    'rear bumper': assembly(box(1.34, 0.105, 0.07, 0, 0.305, 2.216),
+      [-1, 1].map(side => box(0.13, 0.026, 0.006, side * 0.532, 0.303, 2.2495))),
+    grille: assembly(box(0.88, 0.23, 0.03, 0, 0.59, -2.236), [
+      box(0.102, 0.065, 0.006, 0, 0.608, -2.2495),
+      ...[0.51, 0.56, 0.61, 0.66, 0.7].map(y => box(0.86, 0.009, 0.004, 0, y, -2.250)),
+    ]),
+    plate: assembly(box(0.56, 0.17, 0.012, 0, 0.56, 2.245), [box(0.44, 0.126, 0.006, 0, 0.56, 2.249)]),
+    'left sill': assembly(box(0.07, 0.065, 1.96, -0.848, 0.256, 0)),
+    'right sill': assembly(box(0.07, 0.065, 1.96, 0.848, 0.256, 0)),
+  };
+  const trim = [box(1.32, 0.25, 3.94, 0, 0.31, 0)];
   const seams: THREE.BufferGeometry[] = [];
-  const bright = [box(0.44, 0.126, 0.006, 0, 0.56, 2.249), box(1.32, 0.02, 0.006, 0, 0.72, 2.249)];
+  const bright = [box(1.32, 0.02, 0.006, 0, 0.72, 2.249)];
   for (const side of [-1, 1]) {
-    trim.push(box(0.07, 0.065, 1.96, side * 0.848, 0.256, 0));
     bright.push(box(0.012, 0.015, 2.69, side * 0.833, 0.922, 0.18));
     for (const z of [-0.91, 0.19, 0.93]) {
       const joint = box(0.006, 0.51, 0.008, 0, 0, 0);
@@ -97,13 +117,6 @@ export function createSedanResources() {
       trim.push(surround.translate(side * 0.65, 0.632, end * 2.233));
     }
   }
-  // Central grille badge and lower bumper accents.
-  bright.push(box(0.102, 0.065, 0.006, 0, 0.608, -2.2495));
-  for (const side of [-1, 1]) {
-    bright.push(box(0.19, 0.017, 0.006, side * 0.527, 0.365, -2.2495));
-    bright.push(box(0.13, 0.026, 0.006, side * 0.532, 0.303, 2.2495));
-  }
-  for (const y of [0.51, 0.56, 0.61, 0.66, 0.7]) bright.push(box(0.86, 0.009, 0.004, 0, y, -2.250));
   const trimGeometry = merge(trim), seamGeometry = merge(seams), brightGeometry = merge(bright);
 
   // Raked glass meets the crowned roof along the upper window frame.
@@ -181,7 +194,9 @@ export function createSedanResources() {
       group.add(mesh(trimGeometry, dark, 'bumpers and sills'));
       detail.add(mesh(seamGeometry, dark, 'door seams and grille'), mesh(brightGeometry, metal, 'handles and grille trim'));
       group.add(detail);
-      return { group, detail };
+      const parts = Object.entries(detachable).map(([name, geometry]) => mesh(geometry, finish, name));
+      group.add(...parts);
+      return { group, detail, parts };
     },
     cabin(paint: number) {
       const group = new THREE.Group(); group.name = 'traffic cabin';
