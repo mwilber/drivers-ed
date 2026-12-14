@@ -85,6 +85,9 @@ export function createSky(scene: THREE.Scene) {
 export function createImpactVisuals(scene: THREE.Scene) {
   const fragments = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
     new THREE.MeshStandardMaterial({ roughness: 0.85 }), 8 * 18);
+  // Reserve instance colors before the first draw so an impact never switches
+  // this batch from an uncolored to a colored shader.
+  fragments.setColorAt(0, new THREE.Color());
   fragments.name = 'Roadside debris';
   fragments.count = 0;
   fragments.frustumCulled = false;

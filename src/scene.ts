@@ -118,6 +118,15 @@ export function createScene(canvas: HTMLCanvasElement) {
   damageVisuals.bindTrim(exterior.group, ...lenses);
   const breakaway = createBreakaway(scene);
   const parts = [...exterior.parts, damageVisuals.lid, ...lenses];
+  // Keep the two detached-material variants cached even after debris expires.
+  // These templates share geometry and are compiled without being drawn.
+  const detached = new THREE.Group();
+  for (const source of [damageVisuals.lid, exterior.parts[0]]) {
+    const material = source.material.clone();
+    material.side = THREE.DoubleSide;
+    detached.add(new THREE.Mesh(source.geometry, material));
+  }
+  let preparedLights = '';
   const updateInterior = createInterior(car);
   const wheelMeshes: THREE.Group[] = [];
   for (const z of [-CAR.wheelbase / 2, CAR.wheelbase / 2]) {
@@ -162,8 +171,13 @@ export function createScene(canvas: HTMLCanvasElement) {
     render(state: CarState, physics: VehiclePhysics, view: ViewSettings, headYaw: number, time: number, trafficTime = 0, traffic: readonly TrafficCar[] = [], pedestrians: readonly Pedestrian[] = [], timeOfDay: TimeOfDay = 'day', weather: Weather = 'dry', windshield = emptyWindshield, cyclists: readonly CyclistBody[] = []) {
       scenery.update(physics.position, timeOfDay, physics.environment.bursts);
       pavement.update(physics.position, weather);
-      lighting.update(timeOfDay, state.headlights, physics.position, physics.rotation, weather);
-      for (const beam of lighting.beams) beam.visible = !physics.damage.lostParts.has('front lamp ' + Math.sign(beam.position.x));
+      lighting.update(timeOfDay, state.headlights, physics.position, physics.rotation, weather, physics.damage.lostParts);
+      const lightKey = `${lighting.sun.castShadow}/${state.headlights}`;
+      if (preparedLights !== lightKey) {
+        renderer.compile(damageVisuals.group, camera, scene);
+        renderer.compile(detached, camera, scene);
+        preparedLights = lightKey;
+      }
       weatherVisuals.update(weather, trafficTime, physics.position, windshield);
       roadVisuals.update(trafficTime, physics.environment);
       sky(timeOfDay, weather, lighting.sun);

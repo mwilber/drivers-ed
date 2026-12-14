@@ -37,7 +37,7 @@ export function createDrivingLighting(scene: THREE.Scene) {
   const rainColor = new THREE.Color(0x657580);
   return {
     ambient, sun, rig, beams,
-    update(timeOfDay: TimeOfDay, headlights: boolean, position: { x: number; y: number; z: number }, rotation: { x: number; y: number; z: number; w: number }, weather: Weather = 'dry') {
+    update(timeOfDay: TimeOfDay, headlights: boolean, position: { x: number; y: number; z: number }, rotation: { x: number; y: number; z: number; w: number }, weather: Weather = 'dry', lostParts?: ReadonlyMap<string, unknown>) {
       const key = `${timeOfDay}/${weather}`;
       if (previous !== key) {
         const preset = LIGHTING[timeOfDay];
@@ -63,7 +63,10 @@ export function createDrivingLighting(scene: THREE.Scene) {
       rig.position.copy(position);
       rig.quaternion.copy(rotation);
       for (const beam of beams) {
-        beam.intensity = headlights ? HEADLIGHTS.intensity : 0;
+        // Keep the light and shadow counts stable on impact. Removing a beam
+        // changes the shader program key for every lit material in the scene.
+        const broken = lostParts?.has('front lamp ' + Math.sign(beam.position.x));
+        beam.intensity = headlights && !broken ? HEADLIGHTS.intensity : 0;
         beam.castShadow = headlights;
       }
     },
