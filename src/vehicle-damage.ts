@@ -44,6 +44,9 @@ export function damagePanelAt(point: DamageVector, normal?: DamageVector): Damag
 /** Persistent damage; transient contacts and bounded audio events are simulation-time based. */
 export class VehicleDamage {
   readonly panels = Object.fromEntries(DAMAGE_PANELS.map(panel => [panel, { dent: 0, scratch: 0 }])) as Record<DamagePanel, PanelDamage>;
+  // Preserve separate impact sites without changing the handling or event model.
+  readonly strikes: { panel: DamagePanel; point: DamageVector; depth: number }[] = [];
+  readonly scrapes = new Map<DamagePanel, DamageVector>();
   readonly suspension = [0, 0, 0, 0];
   revision = 0;
   handlingEnabled = true;
@@ -66,7 +69,19 @@ export class VehicleDamage {
       // Require both inward motion and a solver impulse. Support/resting forces alone cannot damage paint.
       if (history.armed && sample.closingSpeed >= DAMAGE.minimumImpactSpeed && sample.impulse > CAR.mass * 0.15 && this.time - history.lastImpact >= DAMAGE.impactCooldown) {
         const severity = clamp((sample.closingSpeed - DAMAGE.minimumImpactSpeed) / (DAMAGE.fullSeveritySpeed - DAMAGE.minimumImpactSpeed));
-        damage.dent = clamp(damage.dent + 0.04 + severity * 0.7);
+        const depth = 0.04 + severity * 0.7;
+        const nearby = this.strikes.find(s => s.panel === panel &&
+          Math.hypot(s.point.x - sample.localPoint.x, s.point.z - sample.localPoint.z) < 0.32);
+        if (nearby) nearby.depth = clamp(nearby.depth + depth);
+        else {
+          this.strikes.push({ panel, point: { ...sample.localPoint }, depth });
+          if (this.strikes.length > 16) {
+            this.strikes.sort((a, b) => b.depth - a.depth);
+            this.strikes.pop();
+          }
+        }
+        this.scrapes.set(panel, { ...sample.localPoint });
+        damage.dent = clamp(damage.dent + depth);
         damage.scratch = clamp(damage.scratch + 0.03 + severity * 0.18);
         if (sample.closingSpeed >= DAMAGE.heavyImpactSpeed) {
           const wheel = (sample.localPoint.z < 0 ? 0 : 2) + (sample.localPoint.x < 0 ? 0 : 1);
@@ -81,6 +96,7 @@ export class VehicleDamage {
       }
       if (sample.closingSpeed < 0.3) history.armed = true;
       if (sample.tangentSpeed >= DAMAGE.minimumScrapeSpeed && sample.impulse > 0) {
+        if (!history.scrape || !this.scrapes.has(panel)) this.scrapes.set(panel, { ...sample.localPoint });
         damage.scratch = clamp(damage.scratch + sample.tangentSpeed * dt * DAMAGE.scratchPerMetre);
         const scrape = event(history.scrape ? 'scrape' : 'scrape-start', clamp(sample.tangentSpeed / 18));
         if (!history.scrape || this.time - history.lastScrape >= DAMAGE.scrapeEventInterval) {
@@ -112,6 +128,8 @@ export class VehicleDamage {
     this.events = this.events.filter(event => event.kind === 'scrape-end');
     for (const history of this.contacts.values()) this.endScrape(history);
     for (const panel of DAMAGE_PANELS) Object.assign(this.panels[panel], { dent: 0, scratch: 0 });
+    this.strikes.length = 0;
+    this.scrapes.clear();
     this.suspension.fill(0);
     this.contacts.clear();
     this.revision++;

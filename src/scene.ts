@@ -95,7 +95,8 @@ export function createScene(canvas: HTMLCanvasElement) {
   const paint = 0xc8cec8;
   const damageVisuals = createDamageVisuals(paint, true);
   car.add(damageVisuals.group);
-  car.add(sedan.exterior().group);
+  const exterior = sedan.exterior();
+  car.add(exterior.group);
   const headlightMaterials: THREE.MeshStandardMaterial[] = [];
   const rearLampMaterials: THREE.MeshStandardMaterial[] = [];
   const signalMaterials: { side: 'left' | 'right'; paint: THREE.MeshStandardMaterial }[] = [];
@@ -112,6 +113,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       signalMaterials.push({ side: x < 0 ? 'left' : 'right', paint: signalPaint });
     }
   }
+  damageVisuals.bindTrim(exterior.group, ...car.children.filter(child => child instanceof THREE.Mesh));
   const updateInterior = createInterior(car);
   const wheelMeshes: THREE.Group[] = [];
   for (const z of [-CAR.wheelbase / 2, CAR.wheelbase / 2]) {

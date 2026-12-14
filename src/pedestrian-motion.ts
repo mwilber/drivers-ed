@@ -6,6 +6,7 @@ const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(ma
 export function impactMotion() {
   return {
     lastVelocity: { x: 0, y: 0, z: 0 },
+    leftWear: 0, rightWear: 0,
     pitch: 0, roll: 0, pitchRate: 0, rollRate: 0, flex: 0, flexRate: 0,
   };
 }
@@ -37,6 +38,12 @@ export function advanceImpact(m: ReturnType<typeof impactMotion>, q: ReturnType<
   const change = Math.hypot(dx, dy, dz);
   const shock = Math.max(0, change - 14.4 * dt);
   const response = change > 0 ? shock / change : 0;
+  // An impulse from the left accelerates the body to the right. Road
+  // contact during a tumble can abrade the opposite side as well.
+  const wear = Math.max(0, shock - 0.22) / 8;
+  const side = change > 0 ? lateral / change : 0;
+  m.leftWear = Math.min(1, m.leftWear + wear * (0.68 + 0.32 * side));
+  m.rightWear = Math.min(1, m.rightWear + wear * (0.68 - 0.32 * side));
   m.pitchRate += clamp(fore * response * 1.5, -13, 13);
   m.rollRate -= clamp(lateral * response * 1.5, -13, 13);
   m.flexRate += Math.min(14, shock * 1.8);

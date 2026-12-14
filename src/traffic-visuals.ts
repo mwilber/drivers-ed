@@ -35,6 +35,7 @@ export function createTrafficVisuals(scene: THREE.Scene, sedan = createSedanReso
       brakes.push(sedan.lamp(x, 1, brakeOff));
       for (const end of [-1, 1]) signals.push(sedan.lamp(x, end, amber, true));
     }
+    damage.bindTrim(exterior.group, ...headlights, ...brakes, ...signals);
     group.add(...headlights, ...brakes, ...signals);
     scene.add(group); const result = { group, brakes, headlights, signals, damage, exterior, cabin, wheels,
       actor: undefined as TrafficCar | undefined, seconds: 0, roll: 0, detailed: true }; groups.push(result); return result;

@@ -267,3 +267,21 @@ test('the occluding parked sedan remains finite-mass, moves and takes damage whe
   assert.deepEqual(body.translation(), position); assert.deepEqual(body.linvel(), velocity);
   w.advance(22); assert.equal(w.bridge.getBody(car.id), body, 'a parked scenario fixture does not retire as a failed route recovery');
 });
+
+test('clothing wear follows the impact side, persists after settling and clears for a fresh actor', async () => {
+  const { advanceImpact, impactMotion } = await import('../src/pedestrian-motion.ts');
+  const q = new THREE.Quaternion(), m = impactMotion();
+  const v = { x: 6, y: 0, z: 0 };
+  advanceImpact(m, q, v, 1 / 120);
+  const wear = m.leftWear;
+  assert.ok(wear > m.rightWear && wear <= 1);
+  for (let i = 0; i < 500; i++) advanceImpact(m, q, v, 1 / 120);
+  assert.equal(m.leftWear, wear);
+  const scene = new THREE.Scene(), visuals = createPedestrianVisuals(scene);
+  const actor = { body: { translation: () => new THREE.Vector3(), rotation: () => q }, state: 'fallen', fallenFor: 5, id: 1 };
+  visuals.update([{ ...actor, motion: { ...m, stride: 0, phase: 0 } }], 5);
+  const elbow = scene.getObjectByName('forearm');
+  const guarded = elbow.rotation.x;
+  visuals.update([{ ...actor, motion: { ...impactMotion(), stride: 0, phase: 0 } }], 5);
+  assert.ok(elbow.rotation.x < guarded);
+});

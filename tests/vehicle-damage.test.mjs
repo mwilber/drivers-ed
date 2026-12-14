@@ -249,3 +249,35 @@ test('repair restores every panel geometry, paint color and scratch visibility w
     for (const child of visuals.group.children.filter(node => node.isGroup)) assert.equal(child.visible, false);
   }
 });
+
+test('offset strikes crease the struck corner, fracture glass and restore trim on repair', () => {
+  const damage = new VehicleDamage(), visual = createDamageVisuals(0xffffff, true);
+  const front = visual.group.children[0];
+  const glass = visual.group.getObjectByName('windshield fractures');
+  const base = front.geometry.attributes.position.array.slice();
+  const trim = front.clone();
+  const source = trim.geometry = front.geometry.clone();
+  visual.bindTrim(trim);
+  damage.update([contact({ closingSpeed: 3 })], FIXED_STEP);
+  visual.update(damage);
+  assert.equal(glass.visible, false);
+  damage.update([], 1);
+  damage.update([contact({ closingSpeed: 18 })], FIXED_STEP);
+  visual.update(damage);
+  assert.ok(glass.visible && glass.position.x < 0);
+  assert.equal(damage.strikes.length, 1);
+  const sides = [0, 0];
+  for (let i = 0; i < base.length; i += 3) {
+    const side = Number(base[i] > 0);
+    sides[side] = Math.max(sides[side], front.geometry.attributes.position.array[i+2] - base[i+2]);
+  }
+  assert.ok(sides[0] > 2 * sides[1]);
+  assert.notEqual(trim.geometry, source);
+  assert.deepEqual(source.attributes.position.array, base);
+  assert.notDeepEqual(trim.geometry.attributes.position.array, base);
+  damage.repair();
+  visual.update(damage);
+  assert.equal(glass.visible, false);
+  assert.equal(damage.strikes.length + damage.scrapes.size, 0);
+  assert.deepEqual(trim.geometry.attributes.position.array, base);
+});
