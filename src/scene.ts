@@ -1,3 +1,4 @@
+import { createStreetLights } from './street-lights.ts';
 import { createBreakaway } from './breakaway.ts';
 import * as THREE from 'three';
 import { createImpactVisuals, createSky, surfaceDetail } from './environment-visuals.ts';
@@ -55,6 +56,7 @@ export function createScene(canvas: HTMLCanvasElement) {
   surfaceDetail(material(0x617a50), 'leaves');
   box(scene, 1800, 0.15, 1800, 0, -0.075, 0, 0x879e6b);
   const pavement = createPavementVisuals(scene);
+  const streetLights = createStreetLights(scene, pavement.group);
   const vertices = rampVertices();
   const points = [];
   for (let i = 0; i < vertices.length; i += 3) points.push(new THREE.Vector3(vertices[i], vertices[i + 1], vertices[i + 2]));
@@ -171,6 +173,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     render(state: CarState, physics: VehiclePhysics, view: ViewSettings, headYaw: number, time: number, trafficTime = 0, traffic: readonly TrafficCar[] = [], pedestrians: readonly Pedestrian[] = [], timeOfDay: TimeOfDay = 'day', weather: Weather = 'dry', windshield = emptyWindshield, cyclists: readonly CyclistBody[] = []) {
       scenery.update(physics.position, timeOfDay, physics.environment.bursts);
       pavement.update(physics.position, weather);
+      streetLights.update(physics.position, timeOfDay);
       lighting.update(timeOfDay, state.headlights, physics.position, physics.rotation, weather, physics.damage.lostParts);
       const lightKey = `${lighting.sun.castShadow}/${state.headlights}`;
       if (preparedLights !== lightKey) {

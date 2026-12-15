@@ -133,6 +133,32 @@ for (const x of [-60, -30, 30, 60]) TREES.push({ x, z: 236, size: 1.1 });
 for (const x of [155, 185]) for (const z of [106, 134]) TREES.push({ x, z, size: 0.95 });
 for (const z of [83, 156]) TREES.push({ x: 239, z, size: 1.1 });
 
+/** Alternate curb sides along each block. Shift a few metres to avoid
+ * driveways, signs and parallel parking while keeping junctions clear. */
+export const STREET_LIGHTS = STREETS.flatMap(street => {
+  if (street.id === 'lot-access') return [];
+  const a = junction(street.from), b = junction(street.to);
+  const length = Math.hypot(b.x - a.x, b.z - a.z);
+  const dx = (b.x - a.x) / length, dz = (b.z - a.z) / length;
+  const count = Math.round(length / 32);
+  const lights = [];
+  for (let i = 0; i < count; i++) {
+    const side = i % 2 ? -1 : 1;
+    const along = 18 + i * (length - 36) / (count - 1);
+    for (const shift of [0, 2, -2, 4, -4, 6, -6]) {
+      const d = along + shift;
+      if (d < 17 || length - d < 17) continue;
+      const x = a.x + dx * d - side * dz * (street.width / 2 + 0.48);
+      const z = a.z + dz * d + side * dx * (street.width / 2 + 0.48);
+      if (!SIDEWALKS.some(r => Math.abs(x - r.x) < r.width / 2 - 0.2 && Math.abs(z - r.z) < r.depth / 2 - 0.2)) continue;
+      if (ROAD_POSTS.some(p => Math.hypot(x - p.x, z - p.z) < 3)) continue;
+      lights.push({ x, z, inwardX: side * dz, inwardZ: -side * dx, streetId: street.id });
+      break;
+    }
+  }
+  return lights;
+});
+
 const boundaryCenterZ = (WORLD_BOUNDS.minZ + WORLD_BOUNDS.maxZ) / 2;
 const boundaryHalfDepth = (WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ) / 2;
 const boundaryCenterX = (WORLD_BOUNDS.minX + WORLD_BOUNDS.maxX) / 2;
@@ -148,5 +174,6 @@ export const OBSTACLES: Obstacle[] = [
   ...HOUSES.map(house => ({ x: house.x, z: house.z, halfWidth: house.width / 2, halfDepth: house.depth / 2 })),
   ...TREES.map(tree => ({ x: tree.x, z: tree.z, halfWidth: 0.28 * tree.size, halfDepth: 0.28 * tree.size })),
   ...BOUNDARY_OBSTACLES,
+  ...STREET_LIGHTS.map(p => ({ x: p.x, z: p.z, halfWidth: 0.14, halfDepth: 0.14 })),
   ...ROAD_POSTS.map(post => ({ x: post.x, z: post.z, halfWidth: post.width / 2, halfDepth: post.depth / 2 })),
 ];

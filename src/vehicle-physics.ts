@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { createCar, selectGear, stopCar, updateDriveForces, type DrivingInput, type GearSelection } from './simulation.ts';
 import { CAR, HANDLING, SUSPENSION, TRANSMISSION } from './vehicle-config.ts';
-import { BOUNDARY_OBSTACLES, DRIVEWAYS, HOUSES, isOnRoad, PAVED_SURFACES, rampVertices, ROAD_HEIGHT, SIDEWALKS, SIDEWALK_HEIGHT, TEST_CURB, TREES } from './world-layout.ts';
+import { BOUNDARY_OBSTACLES, DRIVEWAYS, HOUSES, isOnRoad, PAVED_SURFACES, rampVertices, ROAD_HEIGHT, SIDEWALKS, SIDEWALK_HEIGHT, STREET_LIGHTS, TEST_CURB, TREES } from './world-layout.ts';
 import { ROAD_POSTS } from './traffic-layout.ts';
 import { FIXED_STEP } from './simulation-clock.ts';
 import { EnvironmentImpacts } from './environment-impacts.ts';
@@ -62,6 +62,7 @@ export class VehiclePhysics {
         const collider = this.addBox({ ...post, y: post.height / 2 }, 'metal');
         this.environment.registerPost(post, collider);
       }
+      for (const pole of STREET_LIGHTS) this.addBox({ ...pole, width: 0.28, depth: 0.28, y: 3.5, height: 7 }, 'metal');
       for (const house of HOUSES) this.addBox({ ...house, y: house.height / 2 }, 'masonry');
       for (const tree of TREES) {
         const collider = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.75 * tree.size, 0.29 * tree.size)
