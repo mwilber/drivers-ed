@@ -1,9 +1,10 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { createCar, selectGear, stopCar, updateDriveForces, type DrivingInput, type GearSelection } from './simulation.ts';
 import { CAR, HANDLING, SUSPENSION, TRANSMISSION } from './vehicle-config.ts';
-import { BOUNDARY_OBSTACLES, DRIVEWAYS, HOUSES, isOnRoad, PAVED_SURFACES, rampVertices, ROAD_HEIGHT, SIDEWALKS, SIDEWALK_HEIGHT, TEST_CURB, TREES } from './world-layout.ts';
+import { BOUNDARY_OBSTACLES, DRIVEWAYS, HOUSES, isOnRoad, PAVED_SURFACES, rampVertices, ROAD_HEIGHT, SIDEWALKS, SIDEWALK_HEIGHT, STREET_LIGHTS, TEST_CURB, TREES } from './world-layout.ts';
 import { ROAD_POSTS } from './traffic-layout.ts';
 import { FIXED_STEP } from './simulation-clock.ts';
+import { EnvironmentImpacts } from './environment-impacts.ts';
 import { VehicleDamage, type DamageContact } from './vehicle-damage.ts';
 import { pavedGrip, type Weather } from './driving-conditions.ts';
 
@@ -32,6 +33,7 @@ export class VehiclePhysics {
   readonly state = createCar();
   readonly wheels: WheelPose[] = [];
   readonly options: PhysicsOptions;
+  readonly environment = new EnvironmentImpacts();
   readonly damage = new VehicleDamage();
   private readonly eventQueue = new RAPIER.EventQueue(true);
   private readonly colliderMaterials = new Map<number, string>();
@@ -56,12 +58,17 @@ export class VehiclePhysics {
     if (options.environment !== 'flat') {
       for (const rect of [...PAVED_SURFACES, ...DRIVEWAYS]) this.addBox({ ...rect, y: ROAD_HEIGHT / 2, height: ROAD_HEIGHT }, 'asphalt');
       for (const rect of SIDEWALKS) this.addBox({ ...rect, y: SIDEWALK_HEIGHT / 2, height: SIDEWALK_HEIGHT });
-      for (const post of ROAD_POSTS) this.addBox({ ...post, y: post.height / 2 }, 'metal');
+      for (const post of ROAD_POSTS) {
+        const collider = this.addBox({ ...post, y: post.height / 2 }, 'metal');
+        this.environment.registerPost(post, collider);
+      }
+      for (const pole of STREET_LIGHTS) this.addBox({ ...pole, width: 0.28, depth: 0.28, y: 3.5, height: 7 }, 'metal');
       for (const house of HOUSES) this.addBox({ ...house, y: house.height / 2 }, 'masonry');
       for (const tree of TREES) {
         const collider = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.75 * tree.size, 0.29 * tree.size)
           .setTranslation(tree.x, 1.75 * tree.size, tree.z).setFriction(0.6));
         this.colliderMaterials.set(collider.handle, 'wood');
+        this.environment.trees.set(collider.handle, tree);
       }
       for (const obstacle of BOUNDARY_OBSTACLES) this.addBox({ ...obstacle, y: 0.8, width: obstacle.halfWidth * 2, height: 1.6, depth: obstacle.halfDepth * 2 }, 'hedge');
       this.world.createCollider(RAPIER.ColliderDesc.convexHull(rampVertices())!.setFriction(0.9));
@@ -72,10 +79,11 @@ export class VehiclePhysics {
     this.reset();
   }
 
-  private addBox(box: PhysicsBox, surface = 'concrete'): void {
+  private addBox(box: PhysicsBox, surface = 'concrete') {
     const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(box.width / 2, box.height / 2, box.depth / 2)
       .setTranslation(box.x, box.y, box.z).setFriction(0.9).setRestitution(0));
     this.colliderMaterials.set(collider.handle, surface);
+    return collider;
   }
 
   setColliderMaterial(handle: number, material?: string): void {
@@ -96,6 +104,7 @@ export class VehiclePhysics {
 
   reset(spawn: Spawn = this.options.spawn ?? createCar()): void {
     this.damage.repair();
+    this.environment.reset();
     this.eventQueue.clear();
     if (this.vehicle) this.world.removeVehicleController(this.vehicle);
     if (this.body) {
@@ -230,7 +239,8 @@ export class VehiclePhysics {
       }
     });
     for (const [handle, { receive }] of this.contactBodies) receive([...(samples.get(handle)?.values() ?? [])]);
-    for (const [handle, { damage }] of this.damageBodies) damage.update([...(samples.get(handle)?.values() ?? [])], dt);
+    for (const [handle, { damage }] of this.damageBodies) damage.update([...(samples.get(handle)?.values() ?? [])], dt, this.environment.hit);
+    this.environment.step(dt);
   }
 
   /** Include lateral and vertical movement in the complete-stop selector interlock. */

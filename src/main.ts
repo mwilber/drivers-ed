@@ -380,7 +380,22 @@ document.addEventListener('visibilitychange', interrupt);
 document.addEventListener('focusin', event => {
   if (event.target instanceof Element && event.target.closest('input, textarea, select, button, [contenteditable]')) clearInput();
 });
-canvas.addEventListener('pointerdown', () => canvas.focus({ preventScroll: true }));
+// Compact screens have room for one expanded panel at a time.
+const panelButtons = document.querySelectorAll<HTMLButtonElement>('.cockpit-tools button');
+function showPanel(selected?: HTMLButtonElement) {
+  for (const button of panelButtons) {
+    const open = selected === button;
+    button.setAttribute('aria-expanded', String(open));
+    document.getElementById(button.getAttribute('aria-controls')!)!.classList.toggle('expanded', open);
+  }
+}
+for (const button of panelButtons) {
+  button.addEventListener('click', () => showPanel(button.getAttribute('aria-expanded') === 'true' ? undefined : button));
+}
+canvas.addEventListener('pointerdown', () => {
+  showPanel();
+  canvas.focus({ preventScroll: true });
+});
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-action]')) {
   button.addEventListener('click', () => {
     if (suspended || !physics) return;

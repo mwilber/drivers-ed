@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { DEFAULT_CONDITIONS, LIGHTING, TIMES_OF_DAY, loadConditions, serializeConditions, lightingGuidance } from '../src/driving-conditions.ts';
 import { createDrivingLighting, HEADLIGHTS, LIGHTING_BUDGET } from '../src/driving-lighting.ts';
 import { createTrafficVisuals } from '../src/traffic-visuals.ts';
+import { VehicleDamage } from '../src/vehicle-damage.ts';
 import { createVehiclePhysics } from '../src/vehicle-physics.ts';
 import { VehicleTraffic } from '../src/vehicle-traffic.ts';
 import { SimulationClock } from '../src/simulation-clock.ts';
@@ -58,6 +59,30 @@ test('headlights cover both lane edges 10–40 m ahead and follow the full physi
   assert.ok(lighting.beams.every(beam => beam.intensity === 0 && !beam.castShadow));
   lighting.update('dusk', true, position, rotation);
   assert.ok(lighting.beams.every(beam => beam.intensity === HEADLIGHTS.intensity && beam.castShadow));
+});
+
+test('broken lamps go dark without changing the light or shadow count on impact and repair', () => {
+  for (const enabled of [false, true]) {
+    const scene = new THREE.Scene(), lighting = createDrivingLighting(scene);
+    const damage = new VehicleDamage();
+    const check = (left, right) => {
+      lighting.update(enabled ? 'night' : 'day', enabled, position, rotation, 'dry', damage.lostParts);
+      const active = [];
+      scene.traverseVisible(node => { if (node.isSpotLight) active.push(node); });
+      assert.deepEqual(active.map(beam => beam.castShadow), [enabled, enabled]);
+      assert.deepEqual(active.map(beam => beam.intensity), [left, right].map(ok => enabled && ok ? HEADLIGHTS.intensity : 0));
+    };
+    const hit = (obstacle, x) => damage.update([{ obstacle, localPoint: { x, y: 0, z: -2.25 },
+      closingSpeed: 8, impulse: 12000, tangentSpeed: 0, material: 'concrete',
+      point: { x, y: 0.6, z: 0 }, normal: { x: 0, y: 0, z: -1 } }], 1/120);
+    check(true, true);
+    hit(1, -0.65);
+    check(false, true);
+    hit(2, 0.65);
+    check(false, false);
+    damage.repair();
+    check(true, true);
+  }
 });
 
 test('headlight illumination survives hiding the player shell for mirrors and light/shadow resources stay bounded', () => {

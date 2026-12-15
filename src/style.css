@@ -280,3 +280,85 @@ button:focus-visible { outline: 2px solid #547954; outline-offset: 5px; }
   .road-panel { max-height: max(60px, calc(100dvh - 535px)); overflow-y: auto; }
   .map-panel { top: 100px; width: 170px; }
 }
+
+/* Keep the windshield and the physical gauge cluster clear. */
+@media (min-width: 721px) {
+  .look-controls { top: 18px; bottom: auto; width: max-content; flex-wrap: nowrap; }
+  .topbar { color: #f6f7f4; background: linear-gradient(#111b27b8, transparent); }
+  .session .live-dot { background: #9dd99c; }
+  .location { display: none; }
+  .road-panel { top: 124px; }
+  .instrument { right: 32px; left: auto; transform: none; bottom: 14px; padding: 7px 14px; gap: 12px; background: #17242b; }
+  .build-label { display: none; }
+}
+@media (min-width: 721px) and (max-width: 970px) {
+  .session { display: none; }
+  .look-controls { left: auto; right: 24px; transform: none; }
+  .instrument { right: 18px; bottom: 8px; gap: 7px; padding: 6px 9px; }
+  #speed { font-size: 26px; }
+  #gear { padding-right: 7px; }
+  .controls { gap: 8px; }
+}
+.cockpit-tools { display: none; }
+@media (min-width: 901px) {
+  .driver-panel, .map-panel { right: 20px; width: 208px; }
+  .driver-panel { padding: 9px; bottom: 105px; }
+  .driver-panel button { padding: 6px 3px; }
+  .damage-panel, .road-panel { left: 20px; width: 220px; }
+  .damage-panel { bottom: 105px; }
+  .map-panel { top: 100px; width: 168px; }
+}
+@media (max-width: 900px), (max-height: 655px) {
+  .topbar { color: #f6f7f4; background: linear-gradient(#111b27b8, transparent); padding: 12px 16px; }
+  .location, .session, .build-label { display: none; }
+  .cockpit-tools { position: absolute; top: 12px; right: 12px; display: flex; gap: 3px; padding: 4px; background: #19242de8; border-radius: 9px; z-index: 4; }
+  .cockpit-tools button { color: #eee; border: none; background: transparent; border-radius: 6px; padding: 8px; font-size: 11px; cursor: pointer; }
+  .cockpit-tools [aria-expanded=true] { color: #17242b; background: #eaf1e5; }
+  #app :is(.map-panel, .road-panel, .damage-panel):not(.expanded), .driver-panel:not(.expanded) > :not(.gear-selector) { display: none; }
+  #app aside.expanded { display: block; position: absolute; inset: 56px 12px auto auto; width: min(265px, 92vw); max-height: calc(100dvh - 72px); overflow-y: auto; z-index: 4; background: #f3f3e9; padding: 12px; font-size: 11px; }
+  .driver-panel:not(.expanded) { inset: auto auto 113px 50%; transform: translateX(-50%); width: 175px; padding: 5px; }
+  .gear-selector { width: 100%; }
+  .gear-selector button { padding: 7px 3px; }
+  .driver-panel .signal-state { position: static; width: auto; }
+  .touch-controls { bottom: 108px; left: 6px; right: 6px; }
+  .touch-controls > div { gap: 4px; }
+  .touch-controls button { width: min(10.4vw,48px); height: 45px; }
+  #mirrors { top: 56px; width: min(360px, 94vw); }
+  .look-controls { top: 124px; left: 50%; right: auto; transform: translateX(-50%); width: max-content; max-width: 96vw; bottom: auto; padding: 4px; }
+  #view-state { display: none; }
+  #notice { top: 164px; }
+  .controls { flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 230px); }
+  .bottom-panel { height: 98px; padding: 10px 12px; gap: 6px; }
+  .instrument { bottom: 13px; left: auto; right: 12px; transform: none; padding: 5px 8px; gap: 6px; }
+  #speed { font-size: 26px; }
+  #gear { padding-right: 6px; }
+}
+@media (max-width: 600px) {
+  .identity > div { display: none; }
+  .controls > span { display: none; }
+  .controls { max-width: 115px; }
+  .driver-panel:not(.expanded) { width: min(44vw,175px); }
+}
+@media (max-height: 550px) {
+  #mirrors { top: 8px; width: 255px; }
+  .look-controls { top: 60px; }
+  #notice { top: 100px; }
+  .bottom-panel { height: 62px; padding: 4px 8px; gap: 2px; }
+  .controls > span { display: none; }
+  .driver-panel:not(.expanded) { bottom: 66px; }
+  .touch-controls { bottom: 65px; }
+  .instrument { bottom: 4px; }
+}
+@media (min-width: 601px) and (max-height: 655px), (min-width: 601px) and (max-width: 900px) and (max-height: 770px) {
+  .driver-panel:not(.expanded) { z-index: 1; bottom: 12px; background: #d6dcd6; }
+  .controls > span { display: none; }
+  .touch-controls { bottom: 66px; }
+}
+@media (max-width: 600px) and (max-height: 775px) {
+  .driver-panel:not(.expanded) { top: 164px; bottom: auto; }
+  #notice { top: 210px; }
+}
+@media (max-height: 550px) and (max-width: 720px) {
+  .identity { display: none; }
+  #mirrors { left: 8px; transform: none; width: min(42vw,255px); }
+}

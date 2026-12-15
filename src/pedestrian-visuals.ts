@@ -1,32 +1,44 @@
+import { createPerson, posePerson } from './person-rig.ts';
 import * as THREE from 'three';
-import { PEDESTRIAN, type Pedestrian } from './pedestrians.ts';
+import type { Pedestrian } from './pedestrians.ts';
+import { pedestrianModels } from './pedestrian-model.ts';
 
-/** Placeholder silhouettes share the physics capsule's center and full orientation, including falls. */
 export function createPedestrianVisuals(scene: THREE.Scene) {
-  const skin = new THREE.MeshStandardMaterial({ color: 0xb9967b });
-  const shirt = new THREE.MeshStandardMaterial({ color: 0xc88d38 });
-  const trousers = new THREE.MeshStandardMaterial({ color: 0x354956 });
-  const torso = new THREE.BoxGeometry(0.43, 0.6, 0.28), limb = new THREE.BoxGeometry(0.15, 0.6, 0.16);
-  const head = new THREE.SphereGeometry(0.17, 12, 8);
-  const pool: { group: THREE.Group; legs: THREE.Mesh[]; arms: THREE.Mesh[] }[] = [];
+  const models = pedestrianModels();
+  const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 });
+
   function create() {
-    const group = new THREE.Group(), legs: THREE.Mesh[] = [], arms: THREE.Mesh[] = [];
-    const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z = 0) => {
-      const item = new THREE.Mesh(geometry, material); item.position.set(x, y, z); item.castShadow = true; group.add(item); return item;
-    };
-    mesh(torso, shirt, 0, 0.16); mesh(head, skin, 0, 0.65);
-    for (const side of [-1, 1]) { legs.push(mesh(limb, trousers, side * 0.12, -0.54)); arms.push(mesh(limb, shirt, side * 0.28, 0.06)); }
-    scene.add(group); const entry = { group, legs, arms }; pool.push(entry); return entry;
+    const person = createPerson(models, cloth);
+    scene.add(person.group);
+    return { ...person, actor: undefined as Pedestrian | undefined };
   }
+  const pool: ReturnType<typeof create>[] = [];
+
+  function pose(entry: ReturnType<typeof create>, p: Pedestrian, seconds: number) {
+    const { group } = entry;
+    const pos = p.body.translation(), q = p.body.rotation();
+    group.position.set(pos.x, pos.y, pos.z);
+    group.quaternion.set(q.x, q.y, q.z, q.w);
+    const m = p.motion;
+    const fallen = p.state === 'fallen';
+    const fall = fallen ? 1 - Math.exp(-p.fallenFor * 8) : 0;
+    const stride = m.stride * (1 - fall);
+    const idle = fallen ? 0 : (1 - stride) * Math.sin(seconds * 1.6 + p.id * 2);
+    posePerson(entry, m, fall, stride, m.phase, idle);
+  }
+
   return {
     update(people: readonly Pedestrian[], seconds: number) {
       for (const entry of pool) entry.group.visible = false;
       people.forEach((p, i) => {
-        const entry = pool[i] ?? create(), pos = p.body.translation(), q = p.body.rotation();
-        entry.group.visible = true; entry.group.position.set(pos.x, pos.y, pos.z); entry.group.quaternion.set(q.x, q.y, q.z, q.w);
-        const swing = p.state === 'crossing' ? Math.sin(seconds * 8) * Math.min(0.45, p.speed / PEDESTRIAN.speed * 0.45) : 0;
-        entry.legs.forEach((leg, i) => { leg.rotation.x = (i ? -1 : 1) * swing; });
-        entry.arms.forEach((arm, i) => { arm.rotation.x = (i ? 1 : -1) * swing; });
+        const entry = pool[i] ?? (pool[i] = create());
+        if (entry.actor !== p) {
+          entry.actor = p;
+          const model = models[p.id % models.length];
+          for (const { mesh, key } of entry.parts) mesh.geometry = model[key];
+        }
+        entry.group.visible = true;
+        pose(entry, p, seconds);
       });
     },
   };

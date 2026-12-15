@@ -126,3 +126,46 @@ test('signal lenses preserve the exact cycle and reset with retained buffers, vi
   }
   let lights = 0; visuals.group.traverse(o => { lights += Number(!!o.isLight); }); assert.equal(lights, 0);
 });
+
+test('a struck sign, backing, plaque and collider bend together and reset together', async t => {
+  const { createVehiclePhysics } = await import('../src/vehicle-physics.ts');
+  const sign = ROAD_SIGNS.find(s => s.kind === 'stop' && s.direction.z === -1 && s.x > 0);
+  const sim = await createVehiclePhysics({ explicitControls: true, spawn: { x: sign.x, z: sign.z + 7, heading: 0 } });
+  t.after(() => sim.dispose());
+  const visuals = fixture(), attached = [];
+  for (const mesh of visuals.group.children) {
+    if (!mesh.name.startsWith('Sign ') && mesh.name !== 'Metal supports') continue;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      if (Math.hypot(matrix.elements[12] - sign.x, matrix.elements[14] - sign.z) < 0.1) {
+        attached.push({ mesh, i, rest: matrix.clone() });
+      }
+    }
+  }
+  assert.ok(attached.length >= 5);
+  sim.selectGear('N');
+  sim.body.setLinvel({ x: 0, y: 0, z: -6 }, true);
+  for (let i = 0; i < 240; i++) sim.step({ forward: false, reverse: false, left: false, right: false });
+  const post = ROAD_POSTS.find(p => p.x === sign.x && p.z === sign.z);
+  const bend = sim.environment.bends.get(post);
+  assert.ok(bend.angle > 0.1 && bend.collider.translation().z < sign.z);
+  assert.ok(sim.damage.drainEvents().some(e => e.kind === 'impact' && e.material === 'metal'));
+  sim.repair();
+  assert.equal(sim.environment.bends.get(post), bend);
+  visuals.update(0, sim.environment);
+  const rotation = new THREE.Quaternion().copy(bend.collider.rotation());
+  const pivot = new THREE.Vector3(post.x, 0, post.z);
+  for (const { mesh, i, rest } of attached) {
+    mesh.getMatrixAt(i, matrix);
+    const expected = new THREE.Vector3().setFromMatrixPosition(rest).sub(pivot).applyQuaternion(rotation).add(pivot);
+    assert.ok(vector.setFromMatrixPosition(matrix).distanceTo(expected) < 1e-5);
+  }
+  sim.reset();
+  visuals.update(0, sim.environment);
+  assert.equal(sim.environment.bends.size, 0);
+  assert.equal(sim.environment.bursts.length, 0);
+  for (const { mesh, i, rest } of attached) {
+    mesh.getMatrixAt(i, matrix);
+    assert.deepEqual(matrix, rest);
+  }
+});

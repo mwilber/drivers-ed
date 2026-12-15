@@ -1,7 +1,11 @@
+import { createStreetLights } from './street-lights.ts';
+import { createBreakaway } from './breakaway.ts';
 import * as THREE from 'three';
+import { createImpactVisuals, createSky, surfaceDetail } from './environment-visuals.ts';
 import { createSceneryVisuals } from './scenery-visuals.ts';
 import { createPavementVisuals } from './pavement-visuals.ts';
 import { createRoadVisuals } from './road-visuals.ts';
+import { createInterior } from './interior-visuals.ts';
 import { createDamageVisuals } from './damage-visuals.ts';
 import { createSedanResources } from './sedan-visuals.ts';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
@@ -37,12 +41,6 @@ function box(parent: THREE.Object3D, width: number, height: number, depth: numbe
   return mesh;
 }
 
-function beam(parent: THREE.Object3D, start: THREE.Vector3, end: THREE.Vector3, width: number, color: number): void {
-  const mesh = box(parent, width, start.distanceTo(end), width, 0, 0, 0, color);
-  mesh.position.copy(start).add(end).multiplyScalar(0.5);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
-}
-
 export function createScene(canvas: HTMLCanvasElement) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -53,8 +51,12 @@ export function createScene(canvas: HTMLCanvasElement) {
   const scene = new THREE.Scene();
   const lighting = createDrivingLighting(scene);
 
+  const sky = createSky(scene), debris = createImpactVisuals(scene);
+  surfaceDetail(material(0x879e6b), 'grass');
+  surfaceDetail(material(0x617a50), 'leaves');
   box(scene, 1800, 0.15, 1800, 0, -0.075, 0, 0x879e6b);
   const pavement = createPavementVisuals(scene);
+  const streetLights = createStreetLights(scene, pavement.group);
   const vertices = rampVertices();
   const points = [];
   for (let i = 0; i < vertices.length; i += 3) points.push(new THREE.Vector3(vertices[i], vertices[i + 1], vertices[i + 2]));
@@ -94,65 +96,49 @@ export function createScene(canvas: HTMLCanvasElement) {
   chassis.add(car);
   // Shared exterior/wheels surround the validated open cockpit and damage panels.
   const paint = 0xc8cec8;
-  const damageVisuals = createDamageVisuals();
+  const damageVisuals = createDamageVisuals(paint, true);
   car.add(damageVisuals.group);
-  car.add(sedan.exterior().group);
+  const exterior = sedan.exterior();
+  car.add(exterior.group);
   const headlightMaterials: THREE.MeshStandardMaterial[] = [];
   const rearLampMaterials: THREE.MeshStandardMaterial[] = [];
   const signalMaterials: { side: 'left' | 'right'; paint: THREE.MeshStandardMaterial }[] = [];
   for (const x of [-0.68, 0.68]) {
-    const lens = box(car, 0.32, 0.14, 0.05, x, 0.6, -CAR.length / 2 - 0.01, 0xd8dfd2);
     const lensPaint = new THREE.MeshStandardMaterial({ color: 0xd8dfd2, emissive: 0xfff4ce, emissiveIntensity: 0 });
-    lens.material = lensPaint;
+    car.add(sedan.lamp(x, -1, lensPaint));
     headlightMaterials.push(lensPaint);
-    const rearLamp = box(car, 0.32, 0.14, 0.05, x, 0.6, CAR.length / 2 + 0.01, 0x651b1a);
     const rearPaint = new THREE.MeshStandardMaterial({ color: 0x651b1a, emissive: 0xff2410, emissiveIntensity: 0 });
-    rearLamp.material = rearPaint;
+    car.add(sedan.lamp(x, 1, rearPaint));
     rearLampMaterials.push(rearPaint);
-    for (const z of [-CAR.length / 2 - 0.02, CAR.length / 2 + 0.02]) {
-      const signal = box(car, 0.14, 0.12, 0.05, Math.sign(x) * 0.84, 0.6, z, 0x8c6b32);
+    for (const end of [-1, 1]) {
       const signalPaint = new THREE.MeshStandardMaterial({ color: 0x8c6b32, emissive: 0xffa51f, emissiveIntensity: 0 });
-      signal.material = signalPaint;
+      car.add(sedan.lamp(x, end, signalPaint, true));
       signalMaterials.push({ side: x < 0 ? 'left' : 'right', paint: signalPaint });
     }
   }
-  const headliner = box(car, 1.7, 0.01, 1.92, 0, 1.565, 0.35, paint);
-  headliner.material = new THREE.MeshStandardMaterial({ color: 0xc7cec0, roughness: 1 });
-  box(car, 0.09, 0.32, 1.7, -0.86, 0.89, 0.28, 0x313b3c);
-  box(car, 0.09, 0.32, 1.7, 0.86, 0.89, 0.28, 0x313b3c);
-  for (const x of [-0.82, 0.82]) {
-    beam(car, new THREE.Vector3(x, 0.85, -1), new THREE.Vector3(x, 1.6, -0.6), 0.075, 0x424e4d);
-    beam(car, new THREE.Vector3(x, 0.85, 1.35), new THREE.Vector3(x, 1.6, 1.2), 0.08, paint);
+  const lenses = car.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh);
+  damageVisuals.bindTrim(exterior.group, ...lenses);
+  const breakaway = createBreakaway(scene);
+  const parts = [...exterior.parts, damageVisuals.lid, ...lenses];
+  // Keep the two detached-material variants cached even after debris expires.
+  // These templates share geometry and are compiled without being drawn.
+  const detached = new THREE.Group();
+  for (const source of [damageVisuals.lid, exterior.parts[0]]) {
+    const material = source.material.clone();
+    material.side = THREE.DoubleSide;
+    detached.add(new THREE.Mesh(source.geometry, material));
   }
-  box(car, 1.7, 0.2, 0.55, 0, 0.81, -0.65, 0x273332);
-  box(car, 1.65, 0.07, 0.58, 0, 0.94, -0.68, 0x36423f);
-  // Inset dash vents and a center console stay below the validated windshield sightline.
-  for (const x of [-0.7, -0.12, 0.35, 0.65]) {
-    box(car, 0.18, 0.075, 0.012, x, 0.85, -0.367, 0x111d1e);
-    for (const y of [0.83, 0.855, 0.88]) box(car, 0.16, 0.008, 0.014, x, y, -0.359, 0x58635f);
-  }
-  box(car, 0.27, 0.22, 0.5, 0.12, 0.58, -0.13, 0x273332);
+  let preparedLights = '';
+  const updateInterior = createInterior(car);
   const wheelMeshes: THREE.Group[] = [];
   for (const z of [-CAR.wheelbase / 2, CAR.wheelbase / 2]) {
     for (const x of [-SUSPENSION.trackWidth / 2, SUSPENSION.trackWidth / 2]) {
-      const wheel = sedan.wheel();
+      const wheel = sedan.wheel(x);
       wheel.position.set(x, -SUSPENSION.restLength, z);
       chassis.add(wheel);
       wheelMeshes.push(wheel);
     }
   }
-  const steeringPivot = new THREE.Group();
-  steeringPivot.position.set(-0.38, 0.91, -0.22);
-  steeringPivot.rotation.x = -0.24;
-  car.add(steeringPivot);
-  const steeringWheel = new THREE.Group();
-  steeringPivot.add(steeringWheel);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.022, 10, 40), material(0x172221));
-  steeringWheel.add(ring);
-  box(steeringWheel, 0.37, 0.028, 0.025, 0, 0, 0, 0x3e4945);
-  box(steeringWheel, 0.03, 0.19, 0.026, 0, -0.095, 0, 0x3e4945);
-  box(steeringWheel, 0.105, 0.072, 0.05, 0, 0, 0.015, 0x26322f);
-
   const camera = new THREE.PerspectiveCamera(68, 1, 0.035, 900);
   const weatherVisuals = createWeatherVisuals(scene, car);
   const emptyWindshield = new WindshieldRain();
@@ -185,11 +171,20 @@ export function createScene(canvas: HTMLCanvasElement) {
       return { point: camera.position.clone(), forward: camera.getWorldDirection(new THREE.Vector3()), up: new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion) };
     },
     render(state: CarState, physics: VehiclePhysics, view: ViewSettings, headYaw: number, time: number, trafficTime = 0, traffic: readonly TrafficCar[] = [], pedestrians: readonly Pedestrian[] = [], timeOfDay: TimeOfDay = 'day', weather: Weather = 'dry', windshield = emptyWindshield, cyclists: readonly CyclistBody[] = []) {
-      scenery.update(physics.position);
+      scenery.update(physics.position, timeOfDay, physics.environment.bursts);
       pavement.update(physics.position, weather);
-      lighting.update(timeOfDay, state.headlights, physics.position, physics.rotation, weather);
+      streetLights.update(physics.position, timeOfDay);
+      lighting.update(timeOfDay, state.headlights, physics.position, physics.rotation, weather, physics.damage.lostParts);
+      const lightKey = `${lighting.sun.castShadow}/${state.headlights}`;
+      if (preparedLights !== lightKey) {
+        renderer.compile(damageVisuals.group, camera, scene);
+        renderer.compile(detached, camera, scene);
+        preparedLights = lightKey;
+      }
       weatherVisuals.update(weather, trafficTime, physics.position, windshield);
-      roadVisuals.update(trafficTime);
+      roadVisuals.update(trafficTime, physics.environment);
+      sky(timeOfDay, weather, lighting.sun);
+      debris(physics.environment);
       trafficVisuals.update(traffic, trafficTime, timeOfDay, weather, physics.position);
       pedestrianVisuals.update(pedestrians, trafficTime);
       cyclistVisuals.update(cyclists, trafficTime, timeOfDay, weather);
@@ -199,6 +194,9 @@ export function createScene(canvas: HTMLCanvasElement) {
       for (const signal of signalMaterials) signal.paint.emissiveIntensity = indicatorLit(state) && (state.indicator === signal.side || state.indicator === 'hazards') ? 3 : 0;
       chassis.position.copy(physics.position);
       chassis.quaternion.copy(physics.rotation);
+      for (const lens of lenses) lens.visible = true;
+      breakaway.update(physics.damage, car, state.speed, parts);
+      breakaway.step([physics.damage]);
       for (let i = 0; i < wheelMeshes.length; i++) {
         const pose = physics.wheels[i]!;
         const wheel = wheelMeshes[i]!;
@@ -206,7 +204,7 @@ export function createScene(canvas: HTMLCanvasElement) {
         wheel.rotation.y = pose.steering;
         for (const part of wheel.children) part.rotation.x = pose.rotation;
       }
-      steeringWheel.rotation.z = state.steering * 2.8;
+      updateInterior(state, view.eyeHeight);
       position.copy(physics.position);
       rotation.copy(physics.rotation);
       placeDriverCamera(camera, position, rotation, state.heading, view, headYaw);

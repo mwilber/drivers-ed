@@ -69,3 +69,32 @@ test('tree shapes and vertex shading are deterministic and retain all stems, for
   for (let i = 0; i < 10; i++) { first.update(TREES[i]); first.update({ x: 10000, z: 10000 }); }
   trees.forEach((m, i) => assert.equal(m.instanceMatrix.array, arrays[i]));
 });
+
+test('a tree impact shakes its own crown, scatters leaves and settles without moving the trunk', async t => {
+  const { createVehiclePhysics } = await import('../src/vehicle-physics.ts');
+  const { createImpactVisuals } = await import('../src/environment-visuals.ts');
+  const tree = TREES.find(t => t.x === -86 && t.z === 14);
+  const sim = await createVehiclePhysics({ explicitControls: true, spawn: { x: tree.x, z: tree.z + 7, heading: 0 } });
+  t.after(() => sim.dispose());
+  const scene = new THREE.Scene(), scenery = createSceneryVisuals(scene), debris = createImpactVisuals(scene);
+  scenery.update(tree);
+  const crowns = scenery.group.children.filter(m => m.geometry.name === 'Tree crown' && m.castShadow);
+  const stems = scenery.group.children.find(m => m.geometry.name === 'Tree trunk and branches');
+  const before = crowns.map(m => m.instanceMatrix.array.slice()), trunks = stems.instanceMatrix.array.slice();
+  sim.selectGear('N');
+  sim.body.setLinvel({ x: 0, y: 0, z: -6 }, true);
+  const step = () => sim.step({ forward: false, reverse: false, left: false, right: false });
+  for (let i = 0; i < 180 && !sim.environment.bursts.length; i++) step();
+  assert.equal(sim.environment.bursts[0].tree, tree);
+  for (let i = 0; i < 10; i++) step();
+  scenery.update(tree, 'day', sim.environment.bursts);
+  debris(sim.environment);
+  assert.ok(scene.getObjectByName('Roadside debris').count > 0);
+  assert.deepEqual(stems.instanceMatrix.array, trunks);
+  assert.equal(crowns.filter((m, i) => m.instanceMatrix.array.some((v, j) => v !== before[i][j])).length, 1);
+  for (let i = 0; i < 360; i++) step();
+  scenery.update(tree, 'day', sim.environment.bursts);
+  debris(sim.environment);
+  assert.equal(scene.getObjectByName('Roadside debris').count, 0);
+  crowns.forEach((m, i) => assert.deepEqual(m.instanceMatrix.array, before[i]));
+});

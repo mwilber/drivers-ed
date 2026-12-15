@@ -13,7 +13,7 @@ export function createDrivingLighting(scene: THREE.Scene) {
   Object.assign(sun.shadow.camera, { left: -165, right: 165, top: 145, bottom: -145, near: 1, far: 350 });
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.04;
-  scene.add(ambient, sun);
+  scene.add(ambient, sun, sun.target);
   scene.background = new THREE.Color();
   scene.fog = new THREE.Fog(0, 150, 390);
 
@@ -37,7 +37,7 @@ export function createDrivingLighting(scene: THREE.Scene) {
   const rainColor = new THREE.Color(0x657580);
   return {
     ambient, sun, rig, beams,
-    update(timeOfDay: TimeOfDay, headlights: boolean, position: { x: number; y: number; z: number }, rotation: { x: number; y: number; z: number; w: number }, weather: Weather = 'dry') {
+    update(timeOfDay: TimeOfDay, headlights: boolean, position: { x: number; y: number; z: number }, rotation: { x: number; y: number; z: number; w: number }, weather: Weather = 'dry', lostParts?: ReadonlyMap<string, unknown>) {
       const key = `${timeOfDay}/${weather}`;
       if (previous !== key) {
         const preset = LIGHTING[timeOfDay];
@@ -53,14 +53,20 @@ export function createDrivingLighting(scene: THREE.Scene) {
         ambient.intensity = preset.ambient * (raining ? 0.8 : 1);
         sun.color.setHex(preset.sunColor);
         sun.intensity = preset.sun * (raining ? 0.35 : 1);
-        sun.position.set(-90, preset.sunHeight, 60);
         sun.castShadow = preset.sunShadows && !raining;
         previous = key;
       }
+      // Keep the existing shadow map over the driven neighborhood, including Park and Mews.
+      const x = Math.round(position.x / 20) * 20, z = Math.round(position.z / 20) * 20;
+      sun.target.position.set(x, 0, z);
+      sun.position.set(x - 90, LIGHTING[timeOfDay].sunHeight, z + 60);
       rig.position.copy(position);
       rig.quaternion.copy(rotation);
       for (const beam of beams) {
-        beam.intensity = headlights ? HEADLIGHTS.intensity : 0;
+        // Keep the light and shadow counts stable on impact. Removing a beam
+        // changes the shader program key for every lit material in the scene.
+        const broken = lostParts?.has('front lamp ' + Math.sign(beam.position.x));
+        beam.intensity = headlights && !broken ? HEADLIGHTS.intensity : 0;
         beam.castShadow = headlights;
       }
     },

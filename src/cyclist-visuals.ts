@@ -1,71 +1,92 @@
 import * as THREE from 'three';
-import { CYCLIST } from './cyclist-config.ts';
+import { bicycleModel, crank, crankLength, grip, pedalWidth } from './bicycle-model.ts';
 import type { CyclistBody } from './cyclist-physics.ts';
 import type { TimeOfDay, Weather } from './driving-conditions.ts';
+import { cyclistModels } from './pedestrian-model.ts';
+import { createPerson, posePerson } from './person-rig.ts';
 
-/** A bounded pool uses both physical poses, including separated riders and bicycles after a fall. */
-export function createCyclistVisuals(scene: THREE.Scene) {
-  const frame = new THREE.MeshStandardMaterial({ color: 0x3a8993 });
-  const tire = new THREE.MeshStandardMaterial({ color: 0x252d30 });
-  const metal = new THREE.MeshStandardMaterial({ color: 0xc4caca, metalness: 0.5, roughness: 0.45 });
-  const shirt = new THREE.MeshStandardMaterial({ color: 0xdb8145 });
-  const skin = new THREE.MeshStandardMaterial({ color: 0xb9967b });
-  const trousers = new THREE.MeshStandardMaterial({ color: 0x354956 });
-  const helmet = new THREE.MeshStandardMaterial({ color: 0xf2e9cd });
-  const white = new THREE.MeshStandardMaterial({ color: 0xe9eee2, emissive: 0xe9eee2, emissiveIntensity: 2 });
-  const red = new THREE.MeshStandardMaterial({ color: 0xc83626, emissive: 0xc83626, emissiveIntensity: 2 });
-  const wheelGeometry = new THREE.TorusGeometry(CYCLIST.wheelRadius - 0.03, 0.03, 6, 16);
-  const sphere = new THREE.SphereGeometry(0.17, 12, 8);
-  const beamGeometry = new THREE.BoxGeometry(1, 1, 1);
-  const pool: { bicycle: THREE.Group; rider: THREE.Group; wheels: THREE.Group[]; legs: THREE.Group[]; lamps: THREE.Mesh[]; actor?: CyclistBody['actor']; wheelAngle: number; pedalAngle: number }[] = [];
-  const mesh = (group: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material, position: THREE.Vector3) => {
-    const m = new THREE.Mesh(geometry, material); m.position.copy(position); m.castShadow = true; group.add(m); return m;
-  };
-  const beam = (group: THREE.Group, a: THREE.Vector3, b: THREE.Vector3, radius: number, material: THREE.Material) => {
-    const m = mesh(group, beamGeometry, material, a.clone().add(b).multiplyScalar(0.5));
-    m.scale.set(radius, a.distanceTo(b), radius); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); return m;
-  };
-  const point = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-  function create() {
-    const bicycle = new THREE.Group(), rider = new THREE.Group(), wheels: THREE.Group[] = [], legs: THREE.Group[] = [], lamps: THREE.Mesh[] = [];
-    for (const z of [-CYCLIST.wheelbase / 2, CYCLIST.wheelbase / 2]) {
-      const wheel = new THREE.Group(); wheel.position.set(0, CYCLIST.wheelRadius - 0.6, z); bicycle.add(wheel); wheels.push(wheel);
-      mesh(wheel, wheelGeometry, tire, point(0, 0, 0)).rotation.y = Math.PI / 2;
-      beam(wheel, point(0, -0.3, 0), point(0, 0.3, 0), 0.018, metal);
-      beam(wheel, point(0, 0, -0.3), point(0, 0, 0.3), 0.018, metal);
-    }
-    const rear = point(0, -0.26, 0.55), crank = point(0, -0.12, 0.05), seat = point(0, 0.32, 0.3), neck = point(0, 0.32, -0.48);
-    for (const [a, b] of [[rear, crank], [rear, seat], [crank, seat], [seat, neck], [neck, crank], [neck, point(0, -0.26, -0.55)]]) beam(bicycle, a, b, 0.055, frame);
-    beam(bicycle, neck, point(0, 0.4, -0.55), 0.04, metal);
-    beam(bicycle, point(-0.325, 0.4, -0.55), point(0.325, 0.4, -0.55), 0.04, tire);
-    const saddle = mesh(bicycle, beamGeometry, tire, point(0, 0.37, 0.3)); saddle.scale.set(0.22, 0.05, 0.32);
-    const frontLamp = mesh(bicycle, sphere, white, point(0, 0.37, -0.57)); frontLamp.scale.setScalar(0.26); lamps.push(frontLamp);
-    const rearLamp = mesh(bicycle, sphere, red, point(0, 0.35, 0.49)); rearLamp.scale.setScalar(0.23); lamps.push(rearLamp);
-    const torso = mesh(rider, beamGeometry, shirt, point(0, 0.02, -0.05)); torso.scale.set(0.4, 0.47, 0.28); torso.rotation.x = -0.2;
-    mesh(rider, sphere, skin, point(0, 0.35, -0.11));
-    const cap = mesh(rider, sphere, helmet, point(0, 0.4, -0.11)); cap.scale.set(1.1, 0.65, 1.1);
-    for (const side of [-1, 1]) {
-      beam(rider, point(side * 0.2, 0.18, -0.1), point(side * 0.3, -0.4, -0.67), 0.12, shirt);
-      const leg = new THREE.Group(); rider.add(leg); legs.push(leg);
-      beam(leg, point(side * 0.13, -0.2, 0.1), point(side * 0.17, -0.5, -0.3), 0.14, trousers);
-      beam(leg, point(side * 0.17, -0.5, -0.3), point(side * 0.17, -0.87, 0.05), 0.12, trousers);
-    }
-    scene.add(bicycle, rider); const entry = { bicycle, rider, wheels, legs, lamps, actor: undefined as CyclistBody['actor'] | undefined, wheelAngle: 0, pedalAngle: 0 }; pool.push(entry); return entry;
+// Solve in the bicycle's vertical plane. Knees point forward, elbows back.
+function reach(y: number, z: number, upper: number, lower: number, direction: number) {
+  const bend = direction * Math.acos(THREE.MathUtils.clamp((y ** 2 + z ** 2 - upper ** 2 - lower ** 2) / (2 * upper * lower), -1, 1));
+  const angle = Math.atan2(-z, -y) - Math.atan2(lower * Math.sin(bend), upper + lower * Math.cos(bend));
+  return { angle, bend };
+}
+
+function poseRider(person: ReturnType<typeof createPerson>, entry: CyclistBody, pedals: THREE.Mesh[]) {
+  const { hips, torso, head, limbs } = person;
+  const fall = 1 - Math.exp(-entry.fallenFor * 9);
+  posePerson(person, entry.motion, fall);
+  // Blend from the last crank position into the impact and resting pose.
+  const mounted = 1 - fall;
+  const hipY = 0.405, hipZ = 0.20;
+  hips.position.set(0, (hipY - 0.8) * mounted, (hipZ - 0.12) * mounted);
+  const lean = -0.7 + 0.022 * Math.cos(2 * entry.pedalAngle);
+  function blend(mesh: THREE.Mesh, x: number) {
+    const r = mesh.rotation;
+    r.set(x * mounted + r.x * fall, r.y * fall, r.z * fall);
   }
-  let lastSeconds = 0;
+  blend(torso, lean);
+  blend(head, -lean - 0.12);
+  const arms = reach(grip.y - hipY - 0.445 * Math.cos(lean), grip.z - hipZ - 0.445 * Math.sin(lean), 0.298, 0.298, 1);
+  limbs.forEach(({ side, arm, forearm, thigh, shin, foot }, i) => {
+    blend(arm, arms.angle - lean);
+    blend(forearm, arms.bend);
+    const pedal = pedals[i].position;
+    pedal.set(side * pedalWidth, crank.y + side * crankLength * Math.cos(entry.pedalAngle),
+      crank.z - side * crankLength * Math.sin(entry.pedalAngle));
+    thigh.position.x = side * (pedalWidth * mounted + 0.09 * fall);
+    const leg = reach(pedal.y + 0.098 - hipY - thigh.position.y, pedal.z + 0.075 - hipZ, 0.4, 0.387, -1);
+    blend(thigh, leg.angle);
+    blend(shin, leg.bend);
+    blend(foot, -leg.angle - leg.bend);
+  });
+}
+
+export function createCyclistVisuals(scene: THREE.Scene) {
+  const bike = bicycleModel(), models = cyclistModels();
+  const metal = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.28, roughness: 0.48 });
+  const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 });
+  const lights = [0xfff6dd, 0xeb301e].map(color => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2 }));
+  const lens = new THREE.SphereGeometry(0.035, 10, 8);
+  function create() {
+    const bicycle = new THREE.Group(), person = createPerson(models, cloth);
+    function mesh(name: string, geometry: THREE.BufferGeometry, position = new THREE.Vector3(), material = metal) {
+      const m = new THREE.Mesh(geometry, material);
+      m.name = name;
+      m.position.copy(position);
+      m.castShadow = m.receiveShadow = true;
+      bicycle.add(m);
+      return m;
+    }
+    mesh('frame', bike.frame);
+    const wheels = bike.axles.map(p => mesh('wheel', bike.wheel, p));
+    const arms = mesh('crank', bike.arms, crank);
+    const pedals = [-1, 1].map(() => mesh('pedal', bike.pedal));
+    const lamps = [mesh('headlight', lens, new THREE.Vector3(0, grip.y, grip.z - 0.025), lights[0]),
+      mesh('taillight', lens, new THREE.Vector3(0, 0.29, 0.33), lights[1])];
+    scene.add(bicycle, person.group);
+    return { bicycle, person, wheels, arms, pedals, lamps, actor: undefined as CyclistBody['actor'] | undefined };
+  }
+  const pool: ReturnType<typeof create>[] = [];
   return {
-    update(riders: readonly CyclistBody[], seconds: number, timeOfDay: TimeOfDay = 'day', weather: Weather = 'dry') {
-      const dt = Math.max(0, Math.min(0.1, seconds - lastSeconds)); lastSeconds = seconds;
-      for (const e of pool) { e.bicycle.visible = false; e.rider.visible = false; }
+    update(riders: readonly CyclistBody[], _seconds: number, timeOfDay: TimeOfDay = 'day', weather: Weather = 'dry') {
+      for (const e of pool) e.bicycle.visible = e.person.group.visible = false;
       riders.forEach((entry, i) => {
-        const e = pool[i] ?? create();
-        if (e.actor !== entry.actor) { e.actor = entry.actor; e.wheelAngle = 0; e.pedalAngle = 0; }
-        for (const [group, body] of [[e.bicycle, entry.bicycle], [e.rider, entry.rider]] as const) {
-          const p = body.translation(), q = body.rotation(); group.visible = true; group.position.set(p.x, p.y, p.z); group.quaternion.set(q.x, q.y, q.z, q.w);
+        const e = pool[i] ?? (pool[i] = create());
+        if (e.actor !== entry.actor) {
+          e.actor = entry.actor;
+          const model = models[entry.actor.id % models.length];
+          for (const { mesh, key } of e.person.parts) mesh.geometry = model[key];
         }
-        if (entry.state === 'riding') { e.wheelAngle += entry.actor.speed * dt / CYCLIST.wheelRadius; e.pedalAngle += entry.actor.speed * dt * 2; }
-        e.wheels.forEach(w => { w.rotation.x = -e.wheelAngle; });
-        e.legs.forEach((l, i) => { l.rotation.x = entry.state === 'riding' ? Math.sin(e.pedalAngle + i * Math.PI) * 0.12 : 0; });
+        for (const [group, body] of [[e.bicycle, entry.bicycle], [e.person.group, entry.rider]] as const) {
+          const p = body.translation(), q = body.rotation();
+          group.visible = true;
+          group.position.copy(p);
+          group.quaternion.copy(q);
+        }
+        e.wheels.forEach(w => { w.rotation.x = -entry.wheelAngle; });
+        e.arms.rotation.x = -entry.pedalAngle;
+        poseRider(e.person, entry, e.pedals);
         for (const lamp of e.lamps) lamp.visible = timeOfDay !== 'day' || weather === 'rain';
       });
     },

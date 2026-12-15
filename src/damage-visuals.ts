@@ -1,88 +1,169 @@
 import * as THREE from 'three';
 import { DAMAGE_PANELS, type DamagePanel, type VehicleDamage } from './vehicle-damage.ts';
-import { CAR } from './vehicle-config.ts';
+import { SUSPENSION } from './vehicle-config.ts';
+import { windshieldFractures } from './glass-damage.ts';
+import { doors, engineBay, fenders, roof } from './sedan-body.ts';
 
 /** Each panel owns its material and original geometry; repairs never accumulate transforms. */
-export function createDamageVisuals(paint = 0xc8cec8) {
+export function createDamageVisuals(paint = 0xc8cec8, openCabin = false) {
+  const roofHeight = openCabin ? 1.67 : 1.5;
   const group = new THREE.Group();
-  const panels = new Map<DamagePanel, { meshes: { mesh: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>; original: Float32Array }[]; marks: THREE.Group }>();
+  const panels = new Map<DamagePanel, { meshes: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>; original: Float32Array }[]; marks: THREE.Group }>();
   for (const panel of DAMAGE_PANELS) panels.set(panel, { meshes: [], marks: new THREE.Group() });
-  function panelBox(panel: DamagePanel, width: number, height: number, depth: number, x: number, y: number, z: number) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth, 4, 2, 4), new THREE.MeshStandardMaterial({ color: paint, roughness: 0.92 }));
+  function addPanel(panel: DamagePanel, geometry: THREE.BufferGeometry, x: number, y: number, z: number) {
+    geometry.translate(-x, -y, -z);
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: paint, roughness: 0.32, metalness: 0.16 }));
     mesh.position.set(x, y, z);
-    // Lift the lower outer vertices around each tire. The same panel buffers and
-    // outer footprint remain; the small visual arches do not change colliders.
-    if (height === 0.42 && (panel === 'front' || panel === 'rear')) {
-      const positions = mesh.geometry.getAttribute('position');
-      for (let i = 0; i < positions.count; i++) {
-        const px = positions.getX(i), py = positions.getY(i), pz = positions.getZ(i);
-        const dz = pz + z - (panel === 'front' ? -CAR.wheelbase / 2 : CAR.wheelbase / 2);
-        if (Math.abs(px) > 0.7 && Math.abs(dz) < 0.36) {
-          positions.setY(i, Math.max(py, CAR.tireRadius + Math.sqrt(0.36 ** 2 - dz ** 2) - y));
-        }
-      }
-      mesh.geometry.computeVertexNormals();
-    }
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
     panels.get(panel)!.meshes.push({ mesh, original: new Float32Array(mesh.geometry.attributes.position!.array) });
   }
   // Independent body panels retain the original dimensions and collider footprint.
-  panelBox('front', 1.8, 0.42, 1.3, 0, 0.51, -1.6);
-  panelBox('rear', 1.8, 0.42, 1.3, 0, 0.51, 1.6);
-  panelBox('left', 0.9, 0.42, 1.9, -0.45, 0.51, 0);
-  panelBox('right', 0.9, 0.42, 1.9, 0.45, 0.51, 0);
-  panelBox('front', 1.72, 0.17, 1.3, 0, 0.81, -1.54);
-  panelBox('rear', 1.72, 0.15, 0.7, 0, 0.79, 1.8);
-  panelBox('roof', 1.73, 0.1, 1.95, 0, 1.62, 0.35);
-  const markMaterial = new THREE.MeshBasicMaterial({ color: 0x574c3f, side: THREE.DoubleSide });
-  const scratchGeometry = new THREE.PlaneGeometry(1, 0.008);
-  for (const panel of DAMAGE_PANELS) {
-    const marks = panels.get(panel)!.marks;
-    if (panel === 'front') marks.position.set(0, 0.9, -1.54);
-    if (panel === 'rear') marks.position.set(0, 0.87, 1.8);
-    if (panel === 'roof') marks.position.set(0, 1.675, 0.35);
-    if (panel === 'front' || panel === 'rear' || panel === 'roof') marks.rotation.x = -Math.PI / 2;
-    if (panel === 'left' || panel === 'right') {
-      marks.position.set(panel === 'left' ? -0.905 : 0.905, 0.55, 0);
-      marks.rotation.y = Math.PI / 2;
-    }
+  addPanel('front', fenders(-1), 0, 0.51, -1.6);
+  addPanel('rear', fenders(1), 0, 0.51, 1.6);
+  addPanel('left', doors(-1, openCabin), -0.45, 0.51, 0);
+  addPanel('right', doors(1, openCabin), 0.45, 0.51, 0);
+  addPanel('roof', roof(roofHeight), 0, roofHeight - 0.1, 0.22);
+  // Split the broad upper strip of the front loft from its two fenders.
+  const front = panels.get('front')!.meshes[0].mesh;
+  const intact = front.geometry.index!;
+  const hoodIndices: number[] = [], remaining: number[] = [];
+  const vertices = front.geometry.attributes.position!;
+  for (let i = 0; i < intact.count; i += 3) {
+    const face = [intact.getX(i), intact.getX(i + 1), intact.getX(i + 2)];
+    const top = face.every(v => vertices.getY(v) > 0.27 && Math.abs(vertices.getX(v)) < 0.71);
+    (top ? hoodIndices : remaining).push(...face);
+  }
+  const exposed = new THREE.Uint16BufferAttribute(remaining, 1);
+  const hood = new THREE.BufferGeometry();
+  hood.setAttribute('position', vertices);
+  hood.setAttribute('normal', front.geometry.attributes.normal!);
+  hood.setIndex(hoodIndices);
+  // This template shares the live dented vertices and never draws on the car.
+  const lid = new THREE.Mesh(hood, front.material);
+  lid.name = 'hood';
+  lid.position.copy(front.position);
+  const engine = engineBay();
+  front.add(engine);
+  const glass = openCabin ? windshieldFractures() : undefined;
+  if (glass) group.add(glass.lines);
+  const markMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, side: THREE.DoubleSide });
+  const scratchGeometry = new THREE.PlaneGeometry(1, 0.009);
+  for (const { marks } of panels.values()) {
     const scratches = new THREE.InstancedMesh(scratchGeometry, markMaterial, 7);
-    const pose = new THREE.Object3D();
-    for (let i = 0; i < 7; i++) {
-      pose.position.set((i % 3 - 1) * 0.24, (Math.floor(i / 3) - 1) * 0.055, 0.001);
-      pose.rotation.z = 0.12 + (i % 2) * 0.15;
-      pose.scale.x = 0.24 + i * 0.025; pose.updateMatrix(); scratches.setMatrixAt(i, pose.matrix);
-    }
-    scratches.computeBoundingSphere(); marks.add(scratches);
+    for (let i = 0; i < 7; i++) scratches.setColorAt(i, new THREE.Color([0x393839, 0xb4afa5, 0x615b55][i % 3]));
+    scratches.count = 0;
+    marks.visible = false;
+    marks.add(scratches);
     group.add(marks);
   }
+  // Project the worn paint onto the deformed bodywork in car space.
+  const ray = new THREE.Raycaster(), pose = new THREE.Object3D();
+  const surface = new THREE.Mesh(undefined, markMaterial);
+  function placeScratches(panel: DamagePanel, damage: VehicleDamage) {
+    const site = damage.scrapes.get(panel);
+    const side = panel === 'left' || panel === 'right';
+    const roof = panel === 'roof';
+    const scratches = panels.get(panel)!.marks.children[0] as THREE.InstancedMesh;
+    scratches.count = Math.ceil(damage.panels[panel].scratch * 7);
+    const direction = side ? new THREE.Vector3(panel === 'left' ? 1 : -1, 0, 0)
+      : roof ? new THREE.Vector3(0, -1, 0) : new THREE.Vector3(0, 0, panel === 'front' ? 1 : -1);
+    const target = side && Math.abs(site?.z ?? 0) > 0.95 ? (site!.z < 0 ? 'front' : 'rear') : panel;
+    const { mesh } = panels.get(target)!.meshes[0];
+    surface.geometry = mesh.geometry;
+    surface.matrixWorld.makeTranslation(mesh.position.x, mesh.position.y, mesh.position.z);
+    for (let i = 0; i < scratches.count; i++) {
+      const u = (i % 3 - 1) * 0.085;
+      const y = THREE.MathUtils.clamp((site?.y ?? 0) + SUSPENSION.centerOfMassHeight, 0.4, 0.68) + (i - 3) * 0.017;
+      const origin = new THREE.Vector3(side ? 0 : THREE.MathUtils.clamp((site?.x ?? 0) + u, -0.56, 0.56),
+        roof ? 0 : y, side ? THREE.MathUtils.clamp((site?.z ?? 0) + u, -2, 2) : roof ? 0.22 + (i - 3) * 0.02 : 0);
+      ray.set(origin.addScaledVector(direction, -3), direction);
+      const hit = ray.intersectObject(surface, false)[0];
+      pose.scale.setScalar(0);
+      if (hit?.face) {
+        pose.position.copy(hit.point).addScaledVector(direction, -0.004);
+        pose.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), hit.face.normal);
+        pose.rotateZ(0.055 + 0.03 * (i % 3));
+        pose.scale.set(0.13 + i * 0.027, 0.65 + i % 2, 1);
+      }
+      pose.updateMatrix();
+      scratches.setMatrixAt(i, pose.matrix);
+    }
+    scratches.instanceMatrix.needsUpdate = true;
+    scratches.computeBoundingSphere();
+  }
+  function deform(mesh: THREE.Mesh, original: ArrayLike<number>, damage: VehicleDamage, panel?: DamagePanel) {
+    // Panel-only damage can also be supplied without individual contact samples.
+    const generic = panel && !damage.strikes.some(hit => hit.panel === panel) ? damage.panels[panel].dent : 0;
+    const positions = mesh.geometry.attributes.position!;
+    for (let i = 0; i < positions.count; i++) {
+      const x = original[i * 3]!, y = original[i * 3 + 1]!, z = original[i * 3 + 2]!;
+      const px = x * mesh.scale.x + mesh.position.x, py = y + mesh.position.y, pz = z * mesh.scale.z + mesh.position.z;
+      let dx = 0, dy = -generic * 0.12 * Math.max(0, 1 - Math.abs(x)) * Math.max(0, 1 - Math.abs(z)), dz = 0;
+      for (const { panel: face, point, depth } of damage.strikes) {
+        if ((face === 'roof') !== (panel === 'roof')) continue;
+        const side = face === 'left' || face === 'right';
+        const height = face === 'roof' ? roofHeight : THREE.MathUtils.clamp(point.y + SUSPENSION.centerOfMassHeight, 0.42, 0.8);
+        const distance = Math.hypot(px - point.x, (py - height) * 0.83, pz - point.z);
+        const weight = Math.max(0, 1 - distance / (0.62 + depth * 0.72));
+        let crush = depth * weight ** 2 * (3 - 2 * weight);
+        // The fascia, grille and light strips have different tessellation.
+        // Use a common tilted plane at the bumper so the layers stay together.
+        if (!side && face !== 'roof' && Math.abs(pz) > 1.94 && pz * point.z > 0) {
+          const tilt = THREE.MathUtils.clamp(point.x / 0.7, -1, 1);
+          const fascia = depth * (0.94 - 0.38 * Math.abs(tilt) + 0.62 * tilt * px);
+          crush += (fascia - crush) * THREE.MathUtils.smoothstep(Math.abs(pz), 1.94, 2.16);
+        }
+        if (side) dx += (face === 'left' ? 1 : -1) * crush * 0.23;
+        else if (face === 'roof') dy -= crush * 0.19;
+        else dz += (face === 'front' ? 1 : -1) * crush * 0.31;
+        // Sharp folds along the upper skin around the compressed area.
+        if (py > 0.68 && face !== 'roof') dy += crush * (0.115 * Math.sin(22 * distance) - 0.038);
+      }
+      positions.setXYZ(i, x + mesh.scale.x * THREE.MathUtils.clamp(dx, -0.24, 0.24),
+        y + THREE.MathUtils.clamp(dy, -0.21, 0.13), z + mesh.scale.z * THREE.MathUtils.clamp(dz, -0.32, 0.32));
+    }
+    positions.needsUpdate = true;
+    mesh.geometry.computeVertexNormals();
+    mesh.geometry.computeBoundingSphere();
+  }
+  const trim: { mesh: THREE.Mesh; source: THREE.BufferGeometry }[] = [];
   let revision = -1;
   let lastDamage: VehicleDamage | undefined;
   return {
-    group,
+    group, lid,
+    // Trim and mirrored lenses share source geometry until the first dent.
+    bindTrim(...parts: THREE.Object3D[]) {
+      for (const part of parts) part.traverse(mesh => {
+        if (mesh instanceof THREE.Mesh) trim.push({ mesh, source: mesh.geometry });
+      });
+    },
     snapshotBytes: [...panels.values()].reduce((sum, panel) => sum + panel.meshes.reduce((bytes, entry) => bytes + entry.original.byteLength, 0), 0),
     update(damage: VehicleDamage) {
       if (lastDamage === damage && revision === damage.revision) return;
       lastDamage = damage;
       revision = damage.revision;
+      front.geometry.setIndex(intact);
       for (const panel of DAMAGE_PANELS) {
         const { dent, scratch } = damage.panels[panel];
         const visual = panels.get(panel)!;
         for (const { mesh, original } of visual.meshes) {
-          const positions = mesh.geometry.attributes.position!;
-          for (let i = 0; i < positions.count; i++) {
-            const x = original[i * 3]!, y = original[i * 3 + 1]!, z = original[i * 3 + 2]!;
-            const patch = Math.max(0, 1 - Math.abs(x) / 0.8) * Math.max(0, 1 - Math.abs(z) / 0.9);
-            positions.setXYZ(i, x, y - dent * 0.12 * patch * (y > 0 ? 1 : 0.2), z);
-          }
-          positions.needsUpdate = true;
-          mesh.geometry.computeVertexNormals();
+          deform(mesh, original, damage, panel);
+          mesh.material.roughness = 0.32 + 0.36 * scratch;
           mesh.material.color.set(paint).lerp(new THREE.Color(0x7c8177), dent * 0.55);
         }
         visual.marks.visible = scratch > 0;
-        (visual.marks.children[0] as THREE.InstancedMesh).count = Math.ceil(scratch * 7);
+        if (!scratch) (visual.marks.children[0] as THREE.InstancedMesh).count = 0;
       }
+      for (const panel of DAMAGE_PANELS) if (damage.panels[panel].scratch) placeScratches(panel, damage);
+      for (const { mesh, source } of trim) {
+        if (!damage.strikes.length && mesh.geometry === source) continue;
+        if (mesh.geometry === source) mesh.geometry = source.clone();
+        deform(mesh, source.attributes.position!.array, damage);
+      }
+      engine.visible = damage.lostParts.has('hood');
+      if (engine.visible) front.geometry.setIndex(exposed);
+      glass?.update(damage);
     },
   };
 }

@@ -1,3 +1,4 @@
+import { createBreakaway } from './breakaway.ts';
 import * as THREE from 'three';
 import { CAR } from './vehicle-config.ts';
 import { ROAD_HEIGHT } from './world-layout.ts';
@@ -9,8 +10,8 @@ import type { Point } from './road-network.ts';
 
 /** Shared geometry/materials and a bounded pool, also visible in the existing mirror passes. */
 export function createTrafficVisuals(scene: THREE.Scene, sedan = createSedanResources()) {
-  const lampGeometry = new THREE.BoxGeometry(0.3, 0.15, 0.05);
-  const paints = [0x577a96, 0xb68b65, 0xb9beb3, 0x805965];
+  const breakaway = createBreakaway(scene);
+  const paints = [0x315d81, 0x943533, 0xb9bec1, 0x364047, 0xe3e2da, 0x326461];
   const brakeOn = new THREE.MeshStandardMaterial({ color: 0xb32420, emissive: 0xff2410, emissiveIntensity: 2 });
   const brakeOff = new THREE.MeshStandardMaterial({ color: 0x651b1a });
   const tailOn = new THREE.MeshStandardMaterial({ color: 0x651b1a, emissive: 0xff2410, emissiveIntensity: 0.6 });
@@ -18,27 +19,28 @@ export function createTrafficVisuals(scene: THREE.Scene, sedan = createSedanReso
   const headOff = new THREE.MeshStandardMaterial({ color: 0xd8dfd2 });
   const amber = new THREE.MeshStandardMaterial({ color: 0xe59c27, emissive: 0xe59c27, emissiveIntensity: 2 });
   const groups: { group: THREE.Group; brakes: THREE.Mesh[]; headlights: THREE.Mesh[]; signals: THREE.Mesh[];
-    damage: ReturnType<typeof createDamageVisuals>; exterior: ReturnType<typeof sedan.exterior>;
+    parts: THREE.Mesh[]; damage: ReturnType<typeof createDamageVisuals>; exterior: ReturnType<typeof sedan.exterior>;
     cabin: ReturnType<typeof sedan.cabin>; wheels: THREE.Group[]; actor?: TrafficCar; seconds: number; roll: number; detailed: boolean }[] = [];
   function create() {
     const group = new THREE.Group();
     const damage = createDamageVisuals(paints[groups.length % paints.length]);
     group.add(damage.group);
     const exterior = sedan.exterior(), cabin = sedan.cabin(paints[groups.length % paints.length]!);
-    group.add(exterior.group, cabin.group);
+    group.add(exterior.group, cabin.group, sedan.shadow());
     const wheels: THREE.Group[] = [];
     for (const x of [-0.78, 0.78]) for (const z of [-CAR.wheelbase / 2, CAR.wheelbase / 2]) {
-      const wheel = sedan.wheel(); wheel.position.set(x, CAR.tireRadius, z); group.add(wheel); wheels.push(wheel);
+      const wheel = sedan.wheel(x); wheel.position.set(x, CAR.tireRadius, z); group.add(wheel); wheels.push(wheel);
     }
     const brakes: THREE.Mesh[] = [], headlights: THREE.Mesh[] = [], signals: THREE.Mesh[] = [];
     for (const x of [-0.65, 0.65]) {
-      const headlight = new THREE.Mesh(lampGeometry, headOff); headlight.position.set(x, 0.7, -CAR.length / 2 - 0.01); group.add(headlight); headlights.push(headlight);
-      const brake = new THREE.Mesh(lampGeometry, brakeOff); brake.position.set(x, 0.7, CAR.length / 2 + 0.01); group.add(brake); brakes.push(brake);
-      for (const z of [-CAR.length / 2 - 0.02, CAR.length / 2 + 0.02]) {
-        const signal = new THREE.Mesh(lampGeometry, amber); signal.position.set(Math.sign(x) * 0.84, 0.8, z); group.add(signal); signals.push(signal);
-      }
+      headlights.push(sedan.lamp(x, -1, headOff));
+      brakes.push(sedan.lamp(x, 1, brakeOff));
+      for (const end of [-1, 1]) signals.push(sedan.lamp(x, end, amber, true));
     }
-    scene.add(group); const result = { group, brakes, headlights, signals, damage, exterior, cabin, wheels,
+    damage.bindTrim(exterior.group, ...headlights, ...brakes, ...signals);
+    group.add(...headlights, ...brakes, ...signals);
+    const parts = [...exterior.parts, damage.lid, ...headlights, ...brakes, ...signals];
+    scene.add(group); const result = { group, parts, brakes, headlights, signals, damage, exterior, cabin, wheels,
       actor: undefined as TrafficCar | undefined, seconds: 0, roll: 0, detailed: true }; groups.push(result); return result;
   }
   return {
@@ -59,7 +61,9 @@ export function createTrafficVisuals(scene: THREE.Scene, sedan = createSedanReso
         for (const headlight of entry.headlights) headlight.material = lights ? headOn : headOff;
         for (const brake of entry.brakes) brake.material = car.braking ? brakeOn : lights ? tailOn : brakeOff;
         for (const signal of entry.signals) signal.visible = seconds % 1 < 0.5 && (car.indicator === 'left' ? signal.position.x < 0 : car.indicator === 'right' && signal.position.x > 0);
+        breakaway.update(car.damage, entry.group, car.speed, entry.parts);
       });
+      breakaway.step(cars.map(car => car.damage));
     },
     stats() {
       const stats = visualStats(groups.map(entry => entry.group));

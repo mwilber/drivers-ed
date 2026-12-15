@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createSky, surfaceDetail } from '../src/environment-visuals.ts';
 import { createSceneryVisuals, SCENERY_BUDGET } from '../src/scenery-visuals.ts';
 import { HOUSES, TREES, PARK_PAVILION, MEWS_MARKET, PAVED_SURFACES, DRIVEWAYS, SIDEWALKS, ROAD_HEIGHT, SIDEWALK_HEIGHT } from '../src/world-layout.ts';
 import { LIGHTING } from '../src/driving-conditions.ts';
@@ -9,6 +10,8 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.2;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(43, 1, 0.05, 600);
+scene.fog = new THREE.Fog(0, 150, 390);
+const skyDome = createSky(scene);
 const controls = new OrbitControls(camera, canvas);
 controls.minDistance = 10; controls.maxDistance = 120; controls.maxPolarAngle = Math.PI / 2 - 0.03;
 const sky = new THREE.HemisphereLight(), sun = new THREE.DirectionalLight(); scene.add(sky, sun);
@@ -20,6 +23,7 @@ function surface(rect, height, color) {
   mesh.position.set(rect.x, height / 2, rect.z); mesh.scale.set(rect.width, height, rect.depth); scene.add(mesh);
 }
 surface({ x: 0, z: 0, width: 1800, depth: 1800 }, 0.001, 0x879e6b);
+surfaceDetail(materials.get(0x879e6b), 'grass');
 for (const rect of SIDEWALKS) surface(rect, SIDEWALK_HEIGHT, 0xc9c8b9);
 for (const rect of PAVED_SURFACES) surface(rect, ROAD_HEIGHT, 0x596168);
 for (const rect of DRIVEWAYS) surface(rect, ROAD_HEIGHT, 0xb8b9aa);
@@ -33,7 +37,9 @@ function update() {
   scene.background = new THREE.Color(setting.sky);
   sky.color.setHex(setting.skyLight); sky.groundColor.setHex(setting.groundLight); sky.intensity = setting.ambient;
   sun.color.setHex(setting.sunColor); sun.intensity = setting.sun;
-  scenery.update(detail.value === 'near' ? locations[location.value] : { x: 10000, z: 10000 });
+  scene.fog.color.copy(scene.background);
+  skyDome(lighting.value, 'dry', sun);
+  scenery.update(detail.value === 'near' ? locations[location.value] : { x: 10000, z: 10000 }, lighting.value);
   renderer.render(scene, camera);
   const stats = scenery.stats();
   document.querySelector('#resources').textContent = `${stats.drawCalls} scenery draws/view · ${stats.triangles.toLocaleString()} triangles · ${stats.geometryBytes.toLocaleString()} retained geometry/instance bytes`;
